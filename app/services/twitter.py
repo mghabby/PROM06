@@ -140,7 +140,7 @@ class TwitterService:
     
     def search_tweets(self, keyword: str, start_date: datetime, end_date: datetime,
                      language: str = "en", country: Optional[str] = None,
-                     max_tweets: int = 25, force_refresh: bool = False) -> Optional[TwitterBatch]:
+                     max_tweets: int = 25, force_refresh: bool = False) -> Dict[str, Any]:
         """Search tweets with improved pagination and since_id support"""
         
         try:
@@ -172,10 +172,6 @@ class TwitterService:
                         expansions="geo.place_id",
                         place_fields="country,country_code,place_type"
                     )
-                    
-                    if res.is_rate_limited:
-                        self.record_rate_limit(getattr(res, 'reset_epoch', int(time.time()) + 900))
-                        break
                     
                     items = res.data or []
                     if not items:
@@ -218,36 +214,59 @@ class TwitterService:
                             retry_after = int(retry_after)
                     
                     logger.warning(f"Rate limited: {e}")
-                    return TwitterBatch(
-                        records=got,
-                        places=places,
-                        since_id=since_id,
-                        rate_limited=True,
-                        retry_after=retry_after
-                    )
+                    return {
+                        "status": "rate_limited",
+                        "tweets": got,
+                        "includes": places,
+                        "newest_id": since_id,
+                        "rate_limit": {"resets_in": retry_after or 60}
+                    }
             
             # Remember last since_id so next run is incremental
             if got:
                 self.set_since_id(key, since_id)
             
             logger.info(f"Retrieved {len(got)} tweets")
-            return TwitterBatch(
-                records=got,
-                places=places,
-                since_id=since_id
-            )
+            return {
+                "status": "ok",
+                "tweets": got,
+                "includes": places,
+                "newest_id": since_id,
+                "rate_limit": None
+            }
             
         except tweepy.Unauthorized:
             logger.error("Twitter API unauthorized - check bearer token")
-            return None
+            return {
+                "status": "error",
+                "error": "Unauthorized - check bearer token",
+                "tweets": [],
+                "includes": {},
+                "newest_id": since_id,
+                "rate_limit": None
+            }
             
         except tweepy.Forbidden:
             logger.error("Twitter API forbidden - check permissions")
-            return None
+            return {
+                "status": "error",
+                "error": "Forbidden - check permissions",
+                "tweets": [],
+                "includes": {},
+                "newest_id": since_id,
+                "rate_limit": None
+            }
             
         except Exception as e:
             logger.error(f"Twitter API error: {e}")
-            return None
+            return {
+                "status": "error",
+                "error": str(e),
+                "tweets": [],
+                "includes": {},
+                "newest_id": since_id,
+                "rate_limit": None
+            }
     
     def check_connection(self) -> Tuple[bool, str]:
         """Lightweight connection check"""

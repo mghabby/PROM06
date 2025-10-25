@@ -46,6 +46,16 @@ def to_utc_end(d):
     # strip microseconds to be safe with APIs
     return dt.replace(microsecond=0, tzinfo=timezone.utc)
 
+def get_demo_data():
+    """Get demo data for testing"""
+    demo_records = [
+        {"id": "demo_1", "text": "Climate change is a serious issue that needs immediate action", "created_at": "2025-10-25T10:00:00Z", "lang": "en", "public_metrics": {"like_count": 150, "retweet_count": 45, "reply_count": 12, "quote_count": 8}},
+        {"id": "demo_2", "text": "AI technology is revolutionizing healthcare and medicine", "created_at": "2025-10-25T11:00:00Z", "lang": "en", "public_metrics": {"like_count": 200, "retweet_count": 60, "reply_count": 25, "quote_count": 15}},
+        {"id": "demo_3", "text": "The weather today is absolutely beautiful!", "created_at": "2025-10-25T12:00:00Z", "lang": "en", "public_metrics": {"like_count": 80, "retweet_count": 20, "reply_count": 5, "quote_count": 3}},
+    ]
+    from app.data.normalize import normalize_tweets
+    return normalize_tweets(demo_records)
+
 def main():
     """Main Streamlit application"""
     
@@ -115,55 +125,68 @@ def main():
             force_refresh=force_refresh
         )
         
-        # Bulletproof data path with rate limit handling
-        records = getattr(result, "records", None) if result else None
-        rate_limited = getattr(result, "rate_limited", False) if result else False
-        retry_after = getattr(result, "retry_after", None) if result else None
+        # Handle structured response
+        status = result.get("status")
+        tweets = result.get("tweets", [])
+        rate_limit = result.get("rate_limit")
         
-        if not records:
-            # Try cached live results first
+        if status == "ok" and tweets:
+            # Success - normalize and process tweets
+            df = normalize_tweets(tweets)
+            df = apply_country_filter(df, country)
+            
+            if not df.empty:
+                # Store results and since_id
+                cache_service.store_results(keyword, language, tweet_count, start_date.isoformat(), end_date.isoformat(), country, df)
+                if result.get("newest_id"):
+                    cache_service.update_since_id(keyword, result["newest_id"], language, tweet_count, start_date.isoformat(), end_date.isoformat(), country)
+                
+                # Show source badge
+                create_status_badge("success", "🟢 Live Data")
+            else:
+                # No tweets after filtering - try cache
+                cached_df = cache_service.get_last_live(keyword, language, tweet_count, start_date.isoformat(), end_date.isoformat(), country)
+                if cached_df is not None and not cached_df.empty:
+                    create_status_badge("info", "🗂️ Cached LIVE")
+                    df = cached_df
+                elif use_demo_data:
+                    df = get_demo_data()
+                    create_status_badge("info", "📊 Demo Data")
+                else:
+                    df = normalize_tweets([])
+                    create_status_badge("warning", "⚠️ No tweets found after filtering. Try Any country or a different term.")
+        
+        elif status == "rate_limited":
+            # Rate limited - try cache first
             cached_df = cache_service.get_last_live(keyword, language, tweet_count, start_date.isoformat(), end_date.isoformat(), country)
             if cached_df is not None and not cached_df.empty:
-                if rate_limited and retry_after:
-                    create_status_badge("info", f"🗂️ Rate limited — showing cached LIVE results. Resets in {retry_after}s")
-                else:
-                    create_status_badge("info", "🗂️ Rate limited — showing cached LIVE results from last successful run.")
+                resets_in = rate_limit.get("resets_in", 60) if rate_limit else 60
+                create_status_badge("info", f"🗂️ Cached LIVE • resets in {resets_in}s")
                 df = cached_df
             elif use_demo_data:
-                # Use demo data for testing
-                demo_records = [
-                    {"id": "demo_1", "text": "Climate change is a serious issue that needs immediate action", "created_at": "2025-10-25T10:00:00Z", "lang": "en", "public_metrics": {"like_count": 150, "retweet_count": 45, "reply_count": 12, "quote_count": 8}},
-                    {"id": "demo_2", "text": "AI technology is revolutionizing healthcare and medicine", "created_at": "2025-10-25T11:00:00Z", "lang": "en", "public_metrics": {"like_count": 200, "retweet_count": 60, "reply_count": 25, "quote_count": 15}},
-                    {"id": "demo_3", "text": "The weather today is absolutely beautiful!", "created_at": "2025-10-25T12:00:00Z", "lang": "en", "public_metrics": {"like_count": 80, "retweet_count": 20, "reply_count": 5, "quote_count": 3}},
-                ]
-                from app.data.normalize import normalize_tweets, apply_country_filter
-                df = normalize_tweets(demo_records)
-                create_status_badge("info", "📊 Using demo data for testing")
+                df = get_demo_data()
+                resets_in = rate_limit.get("resets_in", 60) if rate_limit else 60
+                create_status_badge("info", f"📊 Demo Data • resets in {resets_in}s")
             else:
-                from app.data.normalize import normalize_tweets, apply_country_filter
-                df = normalize_tweets([])  # well-formed empty DF
-                if rate_limited and retry_after:
-                    create_status_badge("warning", f"⚠️ Rate limited (resets in {retry_after}s). Try Any country or a different term.")
-                else:
-                    create_status_badge("warning", "⚠️ No tweets found (rate limit or zero results). Try Any country or a different term.")
+                df = normalize_tweets([])
+                resets_in = rate_limit.get("resets_in", 60) if rate_limit else 60
+                create_status_badge("warning", f"⚠️ Rate limited (resets in {resets_in}s). Try Any country or a different term.")
+        
         else:
-            from app.data.normalize import normalize_tweets, apply_country_filter
-            df = normalize_tweets(records)
-            cache_service.store_results(keyword, df)
+            # Error or empty - try cache first
+            cached_df = cache_service.get_last_live(keyword, language, tweet_count, start_date.isoformat(), end_date.isoformat(), country)
+            if cached_df is not None and not cached_df.empty:
+                create_status_badge("info", "🗂️ Cached LIVE")
+                df = cached_df
+            elif use_demo_data:
+                df = get_demo_data()
+                create_status_badge("info", "📊 Demo Data")
+            else:
+                df = normalize_tweets([])
+                create_status_badge("warning", "⚠️ No tweets found. Try Any country or a different term.")
         
         # Only proceed if we have data
         if not df.empty:
-            # Apply soft geo filter
-            df = apply_country_filter(df, country)
-            
-            # Show source badge
-            if use_demo_data:
-                create_status_badge("info", "📊 Demo Data")
-            elif cached_df is not None and not cached_df.empty:
-                create_status_badge("info", "🗂️ Cached LIVE")
-            else:
-                create_status_badge("success", "🟢 Live Data")
-            
             # Analyze sentiment and emotion
             df = sentiment_pipeline.predict(df)
             df = emotion_pipeline.predict(df)
@@ -207,26 +230,28 @@ def display_results(df: pd.DataFrame, keyword: str):
         col1, col2 = st.columns(2)
         with col1:
             if "sentiment" in df.columns:
-                sentiment_counts = df["sentiment"].value_counts().to_dict()
-                fig_sentiment = create_sentiment_bar_chart(sentiment_counts)
+                sentiment_dist = sentiment_distribution(df)
+                fig_sentiment = create_sentiment_bar_chart(sentiment_dist)
                 st.plotly_chart(fig_sentiment, use_container_width=True)
         
         with col2:
             if "emotion" in df.columns:
-                emotion_counts = df["emotion"].value_counts().to_dict()
-                fig_emotion = create_emotion_donut_chart(emotion_counts)
+                emotion_dist = emotion_distribution(df)
+                fig_emotion = create_emotion_donut_chart(emotion_dist)
                 st.plotly_chart(fig_emotion, use_container_width=True)
         
         # Trend chart
-        if "created_at" in df.columns and "emotion" in df.columns:
+        if "created_at" in df.columns and "emotion" in df.columns and not df.empty:
             fig_trend = create_emotion_trend_chart(df)
             st.plotly_chart(fig_trend, use_container_width=True)
+        elif df.empty:
+            create_empty_state("No data for emotion trend chart", "Try a different keyword or date range")
     
     with tab2:
         st.subheader("Geographic Distribution")
-        if "country" in df.columns and not df["country"].isna().all():
+        if "country" in df.columns and not df["country"].isna().all() and not df.empty:
             country_counts = df["country"].value_counts()
-            st.bar_chart(country_counts)
+            st.bar_chart(country_counts) # Placeholder, actual map component needed
         else:
             create_empty_state("No geographic data available", "Try searching for location-specific terms")
     
