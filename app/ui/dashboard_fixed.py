@@ -348,9 +348,27 @@ def main():
             st.metric("Avg Engagement", f"{avg_engagement:.1f}")
         
         with col3:
-            languages = tweets_data.get("language", "en").value_counts().head(1)
-            most_common_lang = languages.index[0] if not languages.empty else "en"
-            st.metric("Most Common Language", most_common_lang)
+            # If 'language' is missing, create it from 'lang'
+            if isinstance(tweets_data, pd.DataFrame):
+                if "language" not in tweets_data.columns and "lang" in tweets_data.columns:
+                    tweets_data["language"] = tweets_data["lang"]
+
+                # Safe series selection (handles missing column gracefully)
+                lang_series = tweets_data["language"] if "language" in tweets_data.columns else pd.Series(dtype="object")
+
+                # If empty (e.g., demo sample without lang), fall back to 'en'
+                if lang_series.empty:
+                    top_language = "en"
+                    languages = pd.Series({"en": len(tweets_data)})
+                else:
+                    languages = lang_series.value_counts().head(1)
+                    top_language = languages.index[0]
+            else:
+                # If tweets_data isn't a DataFrame for any reason, default
+                languages = pd.Series({"en": 0})
+                top_language = "en"
+            
+            st.metric("Most Common Language", top_language)
         
         with col4:
             if "created_at" in tweets_data.columns:
