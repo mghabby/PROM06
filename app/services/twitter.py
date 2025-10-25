@@ -113,10 +113,16 @@ class TwitterService:
         
         return " ".join(query_parts)
     
-    def cache_key(self, query: str, lang: str, start_date: datetime, end_date: datetime, country: str, limit: int) -> str:
-        """Build cache key for since_id tracking"""
-        country_part = country or "any"
-        return f"{query}|{lang}|{start_date.date()}|{end_date.date()}|{country_part}|{limit}"
+    def cache_key(self, term: str, lang: str, n: int, start_dt: datetime, end_dt: datetime, country: str) -> str:
+        """Build canonical cache key for deterministic caching"""
+        return "|".join([
+            term.strip().lower(),
+            lang,
+            str(int(n)),
+            start_dt.astimezone(timezone.utc).replace(microsecond=0).isoformat(),
+            end_dt.astimezone(timezone.utc).replace(microsecond=0).isoformat(),
+            country or "any",
+        ])
     
     def get_since_id(self, key: str) -> Optional[str]:
         """Get since_id for incremental fetching"""
@@ -146,7 +152,7 @@ class TwitterService:
             want = int(max_tweets)
             got = []
             
-            key = self.cache_key(query, language, start_date, end_date, country or "any", want)
+            key = self.cache_key(keyword, language, want, start_date, end_date, country)
             since_id = None if force_refresh else self.get_since_id(key)
             
             # Page size (≤100 for v2 recent), but use 25 to be polite

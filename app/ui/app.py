@@ -114,7 +114,7 @@ def main():
         
         if not records:
             # Try cached live results first
-            cached_df = cache_service.get_last_live(keyword, language, tweet_count, str(start_date), str(end_date), country)
+            cached_df = cache_service.get_last_live(keyword, language, tweet_count, start_date.isoformat(), end_date.isoformat(), country)
             if cached_df is not None and not cached_df.empty:
                 if rate_limited and retry_after:
                     create_status_badge("info", f"🗂️ Rate limited — showing cached LIVE results. Resets in {retry_after}s")

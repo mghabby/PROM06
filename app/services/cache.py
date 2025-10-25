@@ -26,9 +26,15 @@ class CacheService:
     
     def _build_cache_key(self, keyword: str, language: str, max_tweets: int,
                         start_date: str, end_date: str, country: Optional[str]) -> str:
-        """Build stable cache key"""
-        country_part = country or "any"
-        return f"{keyword}|{language}|{max_tweets}|{start_date}|{end_date}|{country_part}"
+        """Build canonical cache key matching TwitterService format"""
+        return "|".join([
+            keyword.strip().lower(),
+            language,
+            str(int(max_tweets)),
+            start_date,
+            end_date,
+            country or "any",
+        ])
     
     @st.cache_data(ttl=900)  # 15 minutes
     def get_cached_results(_self, cache_key: str, raw_records: List[Dict[str, Any]]) -> pd.DataFrame:
