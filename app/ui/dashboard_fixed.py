@@ -8,6 +8,7 @@ import time
 import os
 import numpy as np
 import ast
+import json
 from typing import Optional, Dict, Any, List
 import logging
 
@@ -18,6 +19,30 @@ import tweepy
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+@st.cache_resource
+def _live_cache():
+    """Simple in-memory cache for live tweet results"""
+    return {}
+
+
+def _live_key(query: str, lang: str, n: int, start: Optional[str] = None, end: Optional[str] = None, region: Optional[str] = None):
+    """Build cache key for live results"""
+    return f"q={query}|lang={lang}|n={n}|start={start}|end={end}|region={region}"
+
+
+def _save_live(cache: dict, key: str, df: pd.DataFrame):
+    """Save live results to cache"""
+    cache[key] = df.to_json(orient="records")
+
+
+def _load_live(cache: dict, key: str) -> Optional[pd.DataFrame]:
+    """Load live results from cache"""
+    js = cache.get(key)
+    if not js:
+        return None
+    return pd.DataFrame(json.loads(js))
 
 
 def _ensure_datetime(df: pd.DataFrame, col: str = "created_at") -> pd.DataFrame:
@@ -82,20 +107,25 @@ def cached_connection_check(_client):
     return check_connection(_client)
 
 
-def safe_fetch_tweets(keyword: str, limit: int) -> List[Dict[str, Any]]:
+def safe_fetch_tweets(keyword: str, limit: int) -> tuple[List[Dict[str, Any]], str]:
     """
-    Safe tweet fetching with rate limit handling and demo fallback
+    Safe tweet fetching with live cache fallback
+    Returns (tweets_data, source) where source is 'live', 'cached-live', or 'demo'
     """
     try:
         # Get Twitter client
         token = os.environ.get("TWITTER_BEARER_TOKEN")
         if not token:
             st.error("❌ Twitter Bearer Token not found in environment variables")
-            return load_sample_data()
+            return load_sample_data(), "demo"
             
         client = get_client(token)
         
-        # Search tweets with proper error handling
+        # Build cache key
+        cache = _live_cache()
+        key = _live_key(keyword, "en", limit)
+        
+        # Try to fetch live tweets
         tweets = search_tweets_keyword_optimized(
             client=client,
             keyword=keyword,
@@ -104,15 +134,37 @@ def safe_fetch_tweets(keyword: str, limit: int) -> List[Dict[str, Any]]:
             lang="en"
         )
         
-        return tweets
+        # If successful, save to cache
+        if tweets:
+            df = pd.DataFrame(tweets)
+            df = _ensure_datetime(df, "created_at")
+            df = _ensure_public_metrics(df)
+            _save_live(cache, key, df)
+            return tweets, "live"
+        else:
+            # No tweets found, try cached live data
+            cached_live = _load_live(cache, key)
+            if cached_live is not None and not cached_live.empty:
+                return cached_live.to_dict('records'), "cached-live"
+            else:
+                return load_sample_data(), "demo"
         
     except tweepy.TooManyRequests:
-        st.warning("⚠️ Rate limit hit — showing a cached demo sample.")
-        return load_sample_data()
+        # Rate limited - try cached live data first
+        cache = _live_cache()
+        key = _live_key(keyword, "en", limit)
+        cached_live = _load_live(cache, key)
+        
+        if cached_live is not None and not cached_live.empty:
+            st.info("🗂️ Rate limit hit — showing your last LIVE results for this query.")
+            return cached_live.to_dict('records'), "cached-live"
+        else:
+            st.warning("📎 Rate limit hit — no previous live cache found. Showing demo sample.")
+            return load_sample_data(), "demo"
     except Exception as e:
         logger.error(f"Error in safe_fetch_tweets: {e}")
         st.warning("⚠️ Error fetching tweets — showing demo sample.")
-        return load_sample_data()
+        return load_sample_data(), "demo"
 
 
 def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataFrame]:
@@ -159,11 +211,8 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
             # Normalize public metrics
             querydata = _ensure_public_metrics(querydata)
             
-            # Add demo badge
-            st.info("📎 **Demo sample (not live data)**")
-            
             e = time.time()
-            st.success(f"🎉 Showing {len(querydata)} demo tweets in {e-s:.2f} seconds")
+            st.warning(f"📎 Demo sample - Showing {len(querydata)} sample tweets (not live data)")
             
             return querydata
         
@@ -181,8 +230,8 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
         # Search tweets by keyword with reduced limit
         actual_limit = min(limit, 25)  # Cap at 25 for free tier
         
-        # Safe fetch with fallback
-        tweets_data = safe_fetch_tweets(keyword, actual_limit)
+        # Safe fetch with live cache fallback
+        tweets_data, source = safe_fetch_tweets(keyword, actual_limit)
         
         progress_bar.progress(50)
         status_text.text("📊 Processing tweet data...")
@@ -255,7 +304,14 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
         status_text.text("✅ Complete!")
         
         e = time.time()
-        st.success(f"🎉 Successfully fetched {len(querydata)} tweets in {e-s:.2f} seconds")
+        
+        # Show source badge
+        if source == "live":
+            st.success(f"✅ Live tweets - Successfully fetched {len(querydata)} tweets in {e-s:.2f} seconds")
+        elif source == "cached-live":
+            st.info(f"🗂️ Cached LIVE tweets - Showing {len(querydata)} tweets from last successful run")
+        else:
+            st.warning(f"📎 Demo sample - Showing {len(querydata)} sample tweets (not live data)")
         
         # Clear progress indicators
         time.sleep(1)
