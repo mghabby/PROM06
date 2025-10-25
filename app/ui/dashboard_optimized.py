@@ -5,7 +5,7 @@ Optimized dashboard with proper error handling, diagnostics, and termination log
 import streamlit as st
 import pandas as pd
 import time
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 import logging
 
 # Import the optimized client
