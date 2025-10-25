@@ -1,0 +1,59 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Secrets and credentials
+*.pem
+*.p12
+*.key
+*.crt
+id_rsa*
+id_ed25519*
+credentials*
+secrets*
+
+# API keys and tokens
+*api_key*
+*bearer_token*
+*access_token*
+*refresh_token*
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Cache directories
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+.pytest_cache/
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp

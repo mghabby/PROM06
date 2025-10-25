@@ -37,7 +37,9 @@ A clean, minimal Streamlit dashboard for analyzing social media posts. Simple, r
    ```
 
 2. **Set up environment variables:**
-   Create a `.env` file or set `TWITTER_BEARER_TOKEN` in your environment.
+   - Copy `.env.example` to `.env`
+   - Set your `TWITTER_BEARER_TOKEN` in the `.env` file
+   - **Never commit `.env` files to version control**
    ```
    TWITTER_BEARER_TOKEN="YOUR_BEARER_TOKEN_HERE"
    ```

@@ -107,7 +107,7 @@ st.markdown("""
 
 def get_twitter_client() -> Optional[tweepy.Client]:
     """Initialize Twitter client with bearer token"""
-    bearer_token = os.environ.get("TWITTER_BEARER_TOKEN")
+    bearer_token = os.environ.get("TWITTER_BEARER_TOKEN", "").strip()
     if not bearer_token:
         return None
     
