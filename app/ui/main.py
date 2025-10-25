@@ -1,5 +1,5 @@
 """
-Main Streamlit application entry point
+Main Streamlit application entry point - Optimized version with proper termination
 """
 
 import sys
@@ -9,7 +9,7 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent.parent
 sys.path.append(str(project_root))
 
-from app.ui.dashboard import main
+from app.ui.dashboard_optimized import main
 
 if __name__ == "__main__":
     main()
