@@ -1,0 +1,345 @@
+"""
+Optimized dashboard with proper rate limit handling, caching, and debouncing
+"""
+
+import streamlit as st
+import pandas as pd
+import time
+import os
+from typing import Optional, Dict, Any, List
+import logging
+
+# Import the optimized utilities
+from app.ingestion.api_utils import check_connection, search_tweets_keyword_optimized, load_sample_data
+import tweepy
+
+# Set up logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+
+@st.cache_resource
+def get_client(token: str):
+    """Cached Twitter client to prevent recreation"""
+    return tweepy.Client(bearer_token=token, wait_on_rate_limit=False)
+
+
+@st.cache_data(ttl=900)  # cache the result for 15 minutes
+def cached_connection_check(client):
+    """Cached connection check to prevent API hammering"""
+    return check_connection(client)
+
+
+def safe_fetch_tweets(keyword: str, limit: int) -> List[Dict[str, Any]]:
+    """
+    Safe tweet fetching with rate limit handling and demo fallback
+    """
+    try:
+        # Get Twitter client
+        token = os.environ.get("TWITTER_BEARER_TOKEN")
+        if not token:
+            st.error("❌ Twitter Bearer Token not found in environment variables")
+            return load_sample_data()
+            
+        client = get_client(token)
+        
+        # Search tweets with proper error handling
+        tweets = search_tweets_keyword_optimized(
+            client=client,
+            keyword=keyword,
+            max_items=limit,
+            per_page=min(limit, 25),
+            lang="en"
+        )
+        
+        return tweets
+        
+    except tweepy.TooManyRequests:
+        st.warning("⚠️ Rate limit hit — showing a cached demo sample.")
+        return load_sample_data()
+    except Exception as e:
+        logger.error(f"Error in safe_fetch_tweets: {e}")
+        st.warning("⚠️ Error fetching tweets — showing demo sample.")
+        return load_sample_data()
+
+
+def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataFrame]:
+    """
+    Fixed fetch tweets by keyword with proper error handling and demo fallback
+    """
+    try:
+        s = time.time()
+        
+        # Get Twitter client and test connection
+        token = os.environ.get("TWITTER_BEARER_TOKEN")
+        if not token:
+            st.error("❌ Twitter Bearer Token not found in environment variables")
+            return None
+            
+        client = get_client(token)
+        
+        # Test connection with caching
+        with st.status("🔎 Testing Twitter API connection...", expanded=False):
+            res = cached_connection_check(client)
+            
+        if res.ok:
+            st.success(res.message)
+        else:
+            if "429" in res.message or "Rate limited" in res.message:
+                if res.retry_after is not None and res.retry_after > 0:
+                    mins = int(res.retry_after // 60) or 1
+                    st.warning(f"Rate limit reached. Try again in ≈ {mins} minute(s).")
+                else:
+                    st.warning("Rate limit reached. Try again shortly.")
+            else:
+                st.error(res.message)
+            
+            # Show demo data instead of failing completely
+            st.info("📎 Showing demo sample data instead of live tweets.")
+            tweets_data = load_sample_data()
+            
+            # Convert to DataFrame
+            querydata = pd.DataFrame(tweets_data)
+            
+            # Add missing columns
+            querydata["engagement"] = (
+                querydata.get("nreplies", 0) + 
+                querydata.get("nretweets", 0) +
+                querydata.get("nlikes", 0)
+            )
+            
+            # Add demo badge
+            st.info("📎 **Demo sample (not live data)**")
+            
+            e = time.time()
+            st.success(f"🎉 Showing {len(querydata)} demo tweets in {e-s:.2f} seconds")
+            
+            return querydata
+        
+        # If connection is OK, proceed with live data
+        st.info(f"🔍 Searching for tweets containing '{keyword}'...")
+        
+        # Use progress bar
+        progress_bar = st.progress(0)
+        status_text = st.empty()
+        
+        # Update progress
+        progress_bar.progress(25)
+        status_text.text("📡 Making API request...")
+        
+        # Search tweets by keyword with reduced limit
+        actual_limit = min(limit, 25)  # Cap at 25 for free tier
+        
+        # Safe fetch with fallback
+        tweets_data = safe_fetch_tweets(keyword, actual_limit)
+        
+        progress_bar.progress(50)
+        status_text.text("📊 Processing tweet data...")
+        
+        if not tweets_data:
+            st.warning("⚠️ No tweets returned (rate limit, strict query, or timeout). Try fewer tweets or another term.")
+            return None
+        
+        # Convert to DataFrame
+        querydata = pd.DataFrame(tweets_data)
+        
+        if querydata.empty:
+            st.warning("⚠️ No valid tweets found after processing")
+            return None
+        
+        progress_bar.progress(75)
+        status_text.text("🔄 Finalizing data...")
+        
+        # Add missing columns with default values
+        required_columns = [
+            "date", "timezone", "place", "tweet", "language", "hashtags", 
+            "day", "hour", "link", "urls", "photos", "video", 
+            "nlikes", "nreplies", "nretweets"
+        ]
+        
+        # Rename text to tweet for consistency
+        if "text" in querydata.columns:
+            querydata = querydata.rename(columns={"text": "tweet"})
+        
+        # Add missing columns
+        for col in required_columns:
+            if col not in querydata.columns:
+                if col == "date":
+                    querydata[col] = querydata.get("created_at", pd.Timestamp.now()).dt.date
+                elif col == "timezone":
+                    querydata[col] = "UTC"
+                elif col == "link":
+                    querydata[col] = ""
+                elif col == "photos":
+                    querydata[col] = [[] for _ in range(len(querydata))]
+                elif col == "video":
+                    querydata[col] = 0
+                elif col in ["nlikes", "nreplies", "nretweets"]:
+                    querydata[col] = 0
+                else:
+                    querydata[col] = 0
+        
+        # Ensure engagement is calculated
+        if "engagement" not in querydata.columns:
+            querydata["engagement"] = (
+                querydata.get("nreplies", 0) + 
+                querydata.get("nretweets", 0) +
+                querydata.get("nlikes", 0)
+            )
+        
+        progress_bar.progress(100)
+        status_text.text("✅ Complete!")
+        
+        e = time.time()
+        st.success(f"🎉 Successfully fetched {len(querydata)} tweets in {e-s:.2f} seconds")
+        
+        # Clear progress indicators
+        time.sleep(1)
+        progress_bar.empty()
+        status_text.empty()
+        
+        return querydata
+
+    except Exception as e:
+        st.error(f"❌ Error fetching tweets: {e}")
+        logger.error(f"Error in fetch_tweets_by_keyword_fixed: {e}")
+        return None
+
+
+def main():
+    """
+    Main dashboard function with proper error handling, caching, and debouncing
+    """
+    st.title("🧠 Real-Time Social Media Emotion & Sentiment Dashboard")
+    st.markdown("**Analysing emotions and sentiment in social media posts**")
+    
+    # Sidebar for controls
+    st.sidebar.header("🔧 Search Controls")
+    
+    # Search type selection
+    search_type = st.sidebar.selectbox(
+        "Select Search Type", ["Keyword", "Username"], index=0
+    )
+    
+    # Search input
+    if search_type == "Username":
+        search_query = st.sidebar.text_input(
+            "Enter Username",
+            placeholder="e.g., elonmusk",
+            help="Enter Twitter username without @ symbol",
+        )
+    else:
+        search_query = st.sidebar.text_input(
+            "Enter Keyword/Hashtag",
+            placeholder="e.g., AI, climate change",
+            help="Enter keyword or hashtag to search",
+        )
+    
+    # Tweet limit with warning - default to 25
+    tweet_limit = st.sidebar.slider(
+        "Number of Tweets",
+        min_value=10,
+        max_value=25,  # Reduced max for free tier
+        value=25,      # Default to 25
+        step=5,
+        help="⚠️ Free Twitter API tier is limited to 25 tweets per request"
+    )
+    
+    # Add warning about free tier limits
+    st.sidebar.warning("""
+    ⚠️ **Free Tier Limits:**
+    - 500 tweets per month
+    - 25 tweets per request
+    - 300 requests per 15 minutes
+    
+    **If you get rate-limited, reduce the size or wait a few minutes.**
+    """)
+    
+    # Debounce the fetch button
+    if "last_fetch_ts" not in st.session_state:
+        st.session_state.last_fetch_ts = 0.0
+    
+    # Search button with debouncing
+    fetch = st.sidebar.button("🔍 Build Dashboard", type="primary")
+    
+    if fetch:
+        now = time.time()
+        if now - st.session_state.last_fetch_ts < 10:  # 10s guard
+            st.info("Please wait a few seconds before fetching again.")
+            st.stop()
+        st.session_state.last_fetch_ts = now
+        
+        if search_query:
+            # Initialize session state
+            if "tweets_data" not in st.session_state:
+                st.session_state.tweets_data = None
+            
+            # Fetch tweets with fixed function
+            with st.spinner("Fetching tweets and analysing sentiment..."):
+                try:
+                    if search_type == "Keyword":
+                        tweets_data = fetch_tweets_by_keyword_fixed(search_query, tweet_limit)
+                    else:
+                        # For username, use a simple fallback
+                        st.warning("⚠️ Username search not yet optimized. Please use Keyword search.")
+                        tweets_data = None
+                    
+                    if tweets_data is not None:
+                        # Store in session state
+                        st.session_state.tweets_data = tweets_data
+                        st.session_state.search_params = {
+                            "type": search_type,
+                            "query": search_query,
+                            "limit": tweet_limit,
+                        }
+                        
+                        # Display success message
+                        st.success(f"✅ Successfully analysed {len(tweets_data)} tweets!")
+                        
+                        # Show sample data
+                        st.subheader("📊 Sample Data")
+                        st.dataframe(tweets_data.head(10))
+                        
+                    else:
+                        st.error("❌ Failed to fetch tweets. Please try again.")
+                        
+                except Exception as e:
+                    st.error(f"❌ Unexpected error: {e}")
+                    logger.error(f"Unexpected error in main: {e}")
+        else:
+            st.warning("⚠️ Please enter a search query")
+    
+    # Display results if data is available
+    if st.session_state.get("tweets_data") is not None:
+        tweets_data = st.session_state.tweets_data
+        search_params = st.session_state.get("search_params", {})
+        
+        st.subheader(f"📈 Analysis Results for '{search_params.get('query', 'Unknown')}'")
+        
+        # Basic statistics
+        col1, col2, col3, col4 = st.columns(4)
+        
+        with col1:
+            st.metric("Total Tweets", len(tweets_data))
+        
+        with col2:
+            avg_engagement = tweets_data.get("engagement", 0).mean() if "engagement" in tweets_data.columns else 0
+            st.metric("Avg Engagement", f"{avg_engagement:.1f}")
+        
+        with col3:
+            languages = tweets_data.get("language", "en").value_counts().head(1)
+            most_common_lang = languages.index[0] if not languages.empty else "en"
+            st.metric("Most Common Language", most_common_lang)
+        
+        with col4:
+            if "created_at" in tweets_data.columns:
+                latest_tweet = tweets_data["created_at"].max()
+                st.metric("Latest Tweet", latest_tweet.strftime("%H:%M") if pd.notna(latest_tweet) else "N/A")
+        
+        # Show data table
+        st.subheader("📋 Tweet Data")
+        st.dataframe(tweets_data)
+
+
+if __name__ == "__main__":
+    main()
