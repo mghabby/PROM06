@@ -32,11 +32,10 @@ class OptimizedTwitterAPIClient:
         self.config = get_config()
         self.api_config = self.config["twitter_api"]
 
-        # Initialize Tweepy client with timeout and proper settings
+        # Initialize Tweepy client with proper settings
         self.client = tweepy.Client(
             bearer_token=os.environ.get("TWITTER_BEARER_TOKEN") or self.api_config["bearer_token"],
             wait_on_rate_limit=False,  # Don't wait, handle manually
-            timeout=30,  # 30 second timeout
         )
 
         # Rate limiting settings
