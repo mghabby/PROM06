@@ -220,10 +220,6 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
     emotion = tweet_data.get('emotion', 'neutral')
     sentiment = tweet_data.get('sentiment', 'neutral')
     
-    # Create emotion and sentiment chips
-    emotion_chip = create_emotion_chip(emotion)
-    sentiment_chip = create_sentiment_indicator(sentiment)
-    
     # Format engagement metrics
     engagement = tweet_data.get('engagement', 0)
     likes = tweet_data.get('likes', 0)
@@ -240,7 +236,11 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
     # Escape tweet text to prevent XSS
     tweet_text = escape(tweet_data.get('text', ''))
     
-    # Create the card
+    # Get colors for badges
+    emotion_color = DESIGN_TOKENS['emotion_colors'].get(emotion.lower(), DESIGN_TOKENS['emotion_colors']['neutral'])
+    sentiment_color = DESIGN_TOKENS['sentiment_colors'].get(sentiment.lower(), DESIGN_TOKENS['sentiment_colors']['neutral'])
+    
+    # Create the card with inline badge HTML
     st.markdown(f"""
     <div style="
         background-color: {DESIGN_TOKENS['surface']};
@@ -263,8 +263,24 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
             gap: {DESIGN_TOKENS['spacing']['xs']};
             margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
         ">
-            {emotion_chip}
-            {sentiment_chip}
+            <span style="
+                background-color: {emotion_color};
+                color: {DESIGN_TOKENS['bg']};
+                padding: 4px 8px;
+                border-radius: 9999px;
+                font-size: {DESIGN_TOKENS['font']['sizes']['small']};
+                font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
+                margin-right: 4px;
+            ">{emotion.capitalize()}</span>
+            <span style="
+                background-color: {sentiment_color};
+                color: {DESIGN_TOKENS['bg']};
+                padding: 4px 8px;
+                border-radius: 9999px;
+                font-size: {DESIGN_TOKENS['font']['sizes']['small']};
+                font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
+                margin-right: 4px;
+            ">{sentiment.upper()}</span>
         </div>
         
         <div style="
