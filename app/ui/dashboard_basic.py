@@ -224,3 +224,7 @@ if search_button:
 # Footer
 st.markdown("---")
 st.markdown("**Simple, clean, reliable.** No complex features, just keyword + date → tweets.")
+
+def main():
+    """Main function for the basic dashboard"""
+    pass  # All the code above runs when the module is imported
