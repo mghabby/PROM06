@@ -5,15 +5,20 @@ Clean Streamlit implementation with CRAWL design spec
 
 import streamlit as st
 import pandas as pd
+import warnings
 from datetime import datetime, timedelta, time, timezone
 from typing import Optional, Dict, Any, List
+
+# Suppress benign warnings
+warnings.filterwarnings("ignore", ".*return_all_scores.*")
+warnings.filterwarnings("ignore", ".*torch_dtype is deprecated.*")
 
 # Import our clean services
 from app.services.twitter import TwitterService
 from app.services.cache import CacheService
 from app.nlp.sentiment import SentimentPipeline
 from app.nlp.emotion import EmotionPipeline
-from app.data.normalize import normalize_tweets
+from app.data.normalize import normalize_tweets, apply_country_filter
 from app.ui.theme import apply_theme
 from app.ui.components import (
     create_metric_card, create_emotion_donut_chart, create_sentiment_bar_chart,
@@ -88,6 +93,9 @@ def main():
         # Force refresh
         force_refresh = st.checkbox("Force refresh (bypass cache)", value=False)
         
+        # Demo seed toggle
+        use_demo_data = st.checkbox("Use demo data (for testing)", value=False)
+        
         # Search button
         search_clicked = st.button("🔍 Build Dashboard", type="primary")
     
@@ -121,20 +129,33 @@ def main():
                 else:
                     create_status_badge("info", "🗂️ Rate limited — showing cached LIVE results from last successful run.")
                 df = cached_df
+            elif use_demo_data:
+                # Use demo data for testing
+                demo_records = [
+                    {"id": "demo_1", "text": "Climate change is a serious issue that needs immediate action", "created_at": "2025-10-25T10:00:00Z", "lang": "en", "public_metrics": {"like_count": 150, "retweet_count": 45, "reply_count": 12, "quote_count": 8}},
+                    {"id": "demo_2", "text": "AI technology is revolutionizing healthcare and medicine", "created_at": "2025-10-25T11:00:00Z", "lang": "en", "public_metrics": {"like_count": 200, "retweet_count": 60, "reply_count": 25, "quote_count": 15}},
+                    {"id": "demo_3", "text": "The weather today is absolutely beautiful!", "created_at": "2025-10-25T12:00:00Z", "lang": "en", "public_metrics": {"like_count": 80, "retweet_count": 20, "reply_count": 5, "quote_count": 3}},
+                ]
+                from app.data.normalize import normalize_tweets, apply_country_filter
+                df = normalize_tweets(demo_records)
+                create_status_badge("info", "📊 Using demo data for testing")
             else:
-                from app.data.normalize import normalize_tweets
+                from app.data.normalize import normalize_tweets, apply_country_filter
                 df = normalize_tweets([])  # well-formed empty DF
                 if rate_limited and retry_after:
                     create_status_badge("warning", f"⚠️ Rate limited (resets in {retry_after}s). Try Any country or a different term.")
                 else:
                     create_status_badge("warning", "⚠️ No tweets found (rate limit or zero results). Try Any country or a different term.")
         else:
-            from app.data.normalize import normalize_tweets
+            from app.data.normalize import normalize_tweets, apply_country_filter
             df = normalize_tweets(records)
             cache_service.store_results(keyword, df)
         
         # Only proceed if we have data
         if not df.empty:
+            # Apply soft geo filter
+            df = apply_country_filter(df, country)
+            
             # Analyze sentiment and emotion
             df = sentiment_pipeline.predict(df)
             df = emotion_pipeline.predict(df)

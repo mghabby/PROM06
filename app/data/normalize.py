@@ -78,3 +78,23 @@ def normalize_tweets(records):
 
     logger.info(f"normalize_tweets: successfully normalized {len(df)} tweets")
     return df
+
+def apply_country_filter(df: pd.DataFrame, country: str) -> pd.DataFrame:
+    """Apply soft country filter - only filter if matches exist, otherwise keep original"""
+    if country in (None, "", "Any") or df.empty:
+        return df
+    
+    if "country_code" not in df.columns:
+        logger.info("No country_code column found, skipping geo filter")
+        return df  # no geo on these tweets; don't zero out results
+    
+    mask = df["country_code"].fillna("").str.upper().eq(country.upper())
+    
+    # only filter if at least 1 match; otherwise, keep original df
+    if mask.any():
+        filtered_df = df[mask]
+        logger.info(f"Applied country filter '{country}': {len(filtered_df)}/{len(df)} tweets")
+        return filtered_df
+    else:
+        logger.info(f"No tweets found for country '{country}', keeping all {len(df)} tweets")
+        return df
