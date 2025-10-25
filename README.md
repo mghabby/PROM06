@@ -1,8 +1,8 @@
 ---
 title: Emotion Insights AI - Basic
 emoji: 🧠
-colorFrom: white
-colorTo: white
+colorFrom: gray
+colorTo: gray
 sdk: docker
 pinned: false
 license: mit
