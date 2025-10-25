@@ -6,29 +6,36 @@ Lightweight emotion analysis using SamLowe/roberta-base-go_emotions
 import streamlit as st
 import pandas as pd
 import numpy as np
+import torch
 from typing import List, Dict, Any
 import logging
+from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
 
 logger = logging.getLogger(__name__)
 
-@st.cache_resource
-def _load_emotion_model():
-    """Load emotion model with caching"""
+EMOTION_MODEL = "SamLowe/roberta-base-go_emotions"
+
+@st.cache_resource(show_spinner=False)
+def _load_emotion_pipe():
+    """Load emotion model with safetensors and low memory usage"""
     try:
-        from transformers import pipeline
-        
-        # Use GoEmotions model for fine-grained emotion detection
-        emotion_pipeline = pipeline(
-            "text-classification",
-            model="SamLowe/roberta-base-go_emotions",
-            return_all_scores=True
+        tok = AutoTokenizer.from_pretrained(EMOTION_MODEL, use_fast=True, trust_remote_code=False)
+        mdl = AutoModelForSequenceClassification.from_pretrained(
+            EMOTION_MODEL,
+            use_safetensors=True,
+            torch_dtype=torch.float32,
+            low_cpu_mem_usage=True,
+            trust_remote_code=False,
         )
-        
-        logger.info("Emotion model loaded successfully")
-        return emotion_pipeline
-        
+        return pipeline(
+            "text-classification",
+            model=mdl,
+            tokenizer=tok,
+            device=-1,
+            top_k=None,
+        )
     except Exception as e:
-        logger.error(f"Failed to load emotion model: {e}")
+        logger.warning(f"Emotion model load failed, falling back to rule-based: {e}")
         return None
 
 class EmotionPipeline:
@@ -36,7 +43,7 @@ class EmotionPipeline:
     
     def __init__(self):
         """Initialize emotion pipeline"""
-        self.model = _load_emotion_model()
+        self.model = _load_emotion_pipe()
         
         # GoEmotions label mapping to readable names
         self.emotion_labels = {

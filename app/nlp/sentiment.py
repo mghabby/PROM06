@@ -6,29 +6,36 @@ Lightweight sentiment analysis using cardiffnlp/twitter-roberta-base-sentiment-l
 import streamlit as st
 import pandas as pd
 import numpy as np
+import torch
 from typing import List, Dict, Any
 import logging
+from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
 
 logger = logging.getLogger(__name__)
 
-@st.cache_resource
-def _load_sentiment_model():
-    """Load sentiment model with caching"""
+SENTIMENT_MODEL = "cardiffnlp/twitter-roberta-base-sentiment-latest"
+
+@st.cache_resource(show_spinner=False)
+def _load_sentiment_pipe():
+    """Load sentiment model with safetensors and low memory usage"""
     try:
-        from transformers import pipeline
-        
-        # Use Twitter-specific model for better domain fit
-        sentiment_pipeline = pipeline(
-            "sentiment-analysis",
-            model="cardiffnlp/twitter-roberta-base-sentiment-latest",
-            return_all_scores=True
+        tok = AutoTokenizer.from_pretrained(SENTIMENT_MODEL, use_fast=True, trust_remote_code=False)
+        mdl = AutoModelForSequenceClassification.from_pretrained(
+            SENTIMENT_MODEL,
+            use_safetensors=True,              # Force safetensors
+            torch_dtype=torch.float32,
+            low_cpu_mem_usage=True,
+            trust_remote_code=False,
         )
-        
-        logger.info("Sentiment model loaded successfully")
-        return sentiment_pipeline
-        
+        return pipeline(
+            "text-classification",
+            model=mdl,
+            tokenizer=tok,
+            device=-1,                         # CPU
+            top_k=None,                        # Replaces return_all_scores=True
+        )
     except Exception as e:
-        logger.error(f"Failed to load sentiment model: {e}")
+        logger.warning(f"Sentiment model load failed, falling back to rule-based: {e}")
         return None
 
 class SentimentPipeline:
@@ -36,7 +43,7 @@ class SentimentPipeline:
     
     def __init__(self):
         """Initialize sentiment pipeline"""
-        self.model = _load_sentiment_model()
+        self.model = _load_sentiment_pipe()
     
     def predict(self, df: pd.DataFrame) -> pd.DataFrame:
         """Predict sentiment for tweets"""
