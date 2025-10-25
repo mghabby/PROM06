@@ -5,7 +5,7 @@ Clean Streamlit implementation with CRAWL design spec
 
 import streamlit as st
 import pandas as pd
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, time, timezone
 from typing import Optional, Dict, Any, List
 
 # Import our clean services
@@ -23,6 +23,23 @@ from app.ui.components import (
 
 # Apply CRAWL theme
 apply_theme()
+
+def to_utc_start(d):  # d can be date or datetime
+    """Convert date/datetime to UTC start of day"""
+    if isinstance(d, datetime):
+        dt = d
+    else:
+        dt = datetime.combine(d, time.min)
+    return dt.replace(tzinfo=timezone.utc)
+
+def to_utc_end(d):
+    """Convert date/datetime to UTC end of day"""
+    if isinstance(d, datetime):
+        dt = d
+    else:
+        dt = datetime.combine(d, time.max)
+    # strip microseconds to be safe with APIs
+    return dt.replace(microsecond=0, tzinfo=timezone.utc)
 
 def main():
     """Main Streamlit application"""
@@ -51,9 +68,13 @@ def main():
         # Date range
         col1, col2 = st.columns(2)
         with col1:
-            start_date = st.date_input("Start Date", value=datetime.now() - timedelta(days=1))
+            start_date = st.date_input("Start Date", value=datetime.now().date() - timedelta(days=1))
         with col2:
-            end_date = st.date_input("End Date", value=datetime.now())
+            end_date = st.date_input("End Date", value=datetime.now().date())
+        
+        # Convert to UTC datetime
+        start_date = to_utc_start(start_date)
+        end_date = to_utc_end(end_date)
         
         # Language
         language = st.selectbox("Language", ["en", "es", "fr", "de", "it"], index=0)

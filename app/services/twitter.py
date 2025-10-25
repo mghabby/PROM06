@@ -6,7 +6,7 @@ Clean implementation with query builder, pagination, and rate limit handling
 import os
 import time
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, time
 from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass
 
@@ -37,13 +37,24 @@ def build_query(term: str, lang: str) -> str:
     base = f'({term}) -is:retweet -is:reply -is:quote lang:{lang}'
     return base
 
+def _ensure_dt_utc(x, end=False):
+    """Ensure datetime is timezone-aware UTC"""
+    if isinstance(x, datetime):
+        dt = x
+    else:
+        dt = datetime.combine(x, time.max if end else time.min)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    # recent search prefers whole seconds
+    return dt.replace(microsecond=0)
+
 def clamp_dates(start, end):
     """Clamp date window to Twitter recent-search bounds (≤7 days)"""
-    now = datetime.now(timezone.utc)
-    if end is None:
-        end = now
-    if start is None:
-        start = end - timedelta(days=1)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    start = _ensure_dt_utc(start, end=False)
+    end = _ensure_dt_utc(end, end=True)
     
     # Recent search: last 7 days only
     min_start = end - timedelta(days=7)
@@ -51,6 +62,8 @@ def clamp_dates(start, end):
         start = min_start
     if end > now:
         end = now
+    if start > end:
+        start = end - timedelta(hours=1)
     
     return start, end
 
