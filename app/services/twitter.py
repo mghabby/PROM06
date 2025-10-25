@@ -6,7 +6,7 @@ Clean implementation with query builder, pagination, and rate limit handling
 import os
 import time
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List, Tuple
 from dataclasses import dataclass
 
@@ -30,8 +30,32 @@ class RateLimited:
     retry_at: datetime
     message: str
 
+def build_query(term: str, lang: str) -> str:
+    """Build tight query with noise reduction"""
+    term = term.strip()
+    # Allow "trump" or "#trump"
+    base = f'({term}) -is:retweet -is:reply -is:quote lang:{lang}'
+    return base
+
+def clamp_dates(start, end):
+    """Clamp date window to Twitter recent-search bounds (≤7 days)"""
+    now = datetime.now(timezone.utc)
+    if end is None:
+        end = now
+    if start is None:
+        start = end - timedelta(days=1)
+    
+    # Recent search: last 7 days only
+    min_start = end - timedelta(days=7)
+    if start < min_start:
+        start = min_start
+    if end > now:
+        end = now
+    
+    return start, end
+
 class TwitterService:
-    """Clean Twitter API v2 service"""
+    """Clean Twitter API v2 service with improved pagination and rate limiting"""
     
     def __init__(self):
         """Initialize Twitter client"""
@@ -47,6 +71,7 @@ class TwitterService:
         # Rate limit tracking
         self.last_request_time = None
         self.request_count = 0
+        self.since_ids = {}  # Track since_id per query
     
     def build_query(self, keyword: str, language: str = "en", 
                    country: Optional[str] = None) -> str:
@@ -75,104 +100,122 @@ class TwitterService:
         
         return " ".join(query_parts)
     
+    def cache_key(self, query: str, lang: str, start_date: datetime, end_date: datetime, country: str, limit: int) -> str:
+        """Build cache key for since_id tracking"""
+        country_part = country or "any"
+        return f"{query}|{lang}|{start_date.date()}|{end_date.date()}|{country_part}|{limit}"
+    
+    def get_since_id(self, key: str) -> Optional[str]:
+        """Get since_id for incremental fetching"""
+        return self.since_ids.get(key)
+    
+    def set_since_id(self, key: str, since_id: str):
+        """Set since_id for incremental fetching"""
+        self.since_ids[key] = since_id
+        logger.info(f"Updated since_id for key {key}: {since_id}")
+    
+    def record_rate_limit(self, reset_epoch: int):
+        """Record rate limit info"""
+        retry_after = max(0, reset_epoch - int(time.time()))
+        logger.warning(f"Rate limit recorded, resets in {retry_after} seconds")
+    
     def search_tweets(self, keyword: str, start_date: datetime, end_date: datetime,
                      language: str = "en", country: Optional[str] = None,
                      max_tweets: int = 25, force_refresh: bool = False) -> Optional[TwitterBatch]:
-        """Search tweets with full error handling"""
+        """Search tweets with improved pagination and since_id support"""
         
         try:
-            # Build query
-            query = self.build_query(keyword, language, country)
+            # Clamp dates to Twitter bounds
+            start_date, end_date = clamp_dates(start_date, end_date)
+            query = build_query(keyword, language)
             logger.info(f"Searching with query: {query}")
             
-            # Convert dates to ISO format
-            start_time = start_date.isoformat() + "Z"
-            end_time = end_date.isoformat() + "Z"
+            want = int(max_tweets)
+            got = []
             
-            # Minimal fields to reduce quota cost
-            tweet_fields = ["created_at", "lang", "geo", "public_metrics"]
-            expansions = ["geo.place_id"]
-            place_fields = ["full_name", "country", "country_code", "geo", "place_type"]
+            key = self.cache_key(query, language, start_date, end_date, country or "any", want)
+            since_id = None if force_refresh else self.get_since_id(key)
             
-            # Search with pagination
-            tweets = []
+            # Page size (≤100 for v2 recent), but use 25 to be polite
+            page_size = min(want, 25)
+            
             places = {}
             
-            paginator = tweepy.Paginator(
-                self.client.search_recent_tweets,
-                query=query,
-                tweet_fields=tweet_fields,
-                expansions=expansions,
-                place_fields=place_fields,
-                max_results=min(25, max_tweets),
-                start_time=start_time,
-                end_time=end_time,
-                limit=10  # Max 10 pages
-            )
+            while len(got) < want:
+                try:
+                    res = self.client.search_recent_tweets(
+                        query=query,
+                        start_time=start_date.isoformat(),
+                        end_time=end_date.isoformat(),
+                        max_results=page_size,
+                        since_id=since_id,
+                        tweet_fields="created_at,lang,geo,public_metrics",
+                        expansions="geo.place_id",
+                        place_fields="country,country_code,place_type"
+                    )
+                    
+                    if res.is_rate_limited:
+                        self.record_rate_limit(getattr(res, 'reset_epoch', int(time.time()) + 900))
+                        break
+                    
+                    items = res.data or []
+                    if not items:
+                        break
+                    
+                    # Convert tweets to dict format
+                    for tweet in items:
+                        # Get place info if available
+                        place_info = {}
+                        if tweet.geo and tweet.geo.get("place_id"):
+                            place_info = places.get(tweet.geo["place_id"], {})
+                        
+                        record = {
+                            "id": tweet.id,
+                            "text": tweet.text,
+                            "created_at": tweet.created_at,
+                            "lang": tweet.lang,
+                            "public_metrics": tweet.public_metrics or {},
+                            "place": place_info.get("full_name"),
+                            "country": place_info.get("country"),
+                            "country_code": place_info.get("country_code"),
+                            "place_type": place_info.get("place_type"),
+                            "geo": place_info.get("geo", {})
+                        }
+                        got.append(record)
+                    
+                    # Update since_id for next iteration
+                    if items:
+                        since_id = max(since_id or "0", str(max(tweet.id for tweet in items)))
+                    
+                    # Break if we got fewer items than requested (end of results)
+                    if len(items) < page_size:
+                        break
+                        
+                except tweepy.TooManyRequests as e:
+                    retry_after = None
+                    if hasattr(e, "response") and e.response:
+                        retry_after = e.response.headers.get("retry-after")
+                        if retry_after and retry_after.isdigit():
+                            retry_after = int(retry_after)
+                    
+                    logger.warning(f"Rate limited: {e}")
+                    return TwitterBatch(
+                        records=got,
+                        places=places,
+                        since_id=since_id,
+                        rate_limited=True,
+                        retry_after=retry_after
+                    )
             
-            for page in paginator:
-                if not page.data:
-                    break
-                
-                # Collect tweets
-                tweets.extend(page.data)
-                
-                # Collect places
-                if page.includes and page.includes.get("places"):
-                    for place in page.includes["places"]:
-                        places[place["id"]] = place
-                
-                if len(tweets) >= max_tweets:
-                    break
+            # Remember last since_id so next run is incremental
+            if got:
+                self.set_since_id(key, since_id)
             
-            # Get newest tweet ID for since_id tracking
-            since_id = None
-            if tweets:
-                since_id = str(max(tweet.id for tweet in tweets))
-            
-            # Convert tweets to dict format
-            records = []
-            for tweet in tweets:
-                # Get place info if available
-                place_info = {}
-                if tweet.geo and tweet.geo.get("place_id"):
-                    place_info = places.get(tweet.geo["place_id"], {})
-                
-                record = {
-                    "id": tweet.id,
-                    "text": tweet.text,
-                    "created_at": tweet.created_at,
-                    "lang": tweet.lang,
-                    "public_metrics": tweet.public_metrics or {},
-                    "place": place_info.get("full_name"),
-                    "country": place_info.get("country"),
-                    "country_code": place_info.get("country_code"),
-                    "place_type": place_info.get("place_type"),
-                    "geo": place_info.get("geo", {})
-                }
-                records.append(record)
-            
-            logger.info(f"Retrieved {len(records)} tweets")
+            logger.info(f"Retrieved {len(got)} tweets")
             return TwitterBatch(
-                records=records,
+                records=got,
                 places=places,
                 since_id=since_id
-            )
-            
-        except tweepy.TooManyRequests as e:
-            # Handle rate limiting
-            retry_after = None
-            if hasattr(e, "response") and e.response:
-                retry_after = e.response.headers.get("retry-after")
-                if retry_after and retry_after.isdigit():
-                    retry_after = int(retry_after)
-            
-            logger.warning(f"Rate limited: {e}")
-            return TwitterBatch(
-                records=[],
-                places={},
-                rate_limited=True,
-                retry_after=retry_after
             )
             
         except tweepy.Unauthorized:

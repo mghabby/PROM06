@@ -86,18 +86,27 @@ def main():
             force_refresh=force_refresh
         )
         
-        # Bulletproof data path
+        # Bulletproof data path with rate limit handling
         records = getattr(result, "records", None) if result else None
+        rate_limited = getattr(result, "rate_limited", False) if result else False
+        retry_after = getattr(result, "retry_after", None) if result else None
+        
         if not records:
             # Try cached live results first
             cached_df = cache_service.get_last_live(keyword, language, tweet_count, str(start_date), str(end_date), country)
             if cached_df is not None and not cached_df.empty:
-                create_status_badge("info", "🗂️ Rate limited — showing cached LIVE results from last successful run.")
+                if rate_limited and retry_after:
+                    create_status_badge("info", f"🗂️ Rate limited — showing cached LIVE results. Resets in {retry_after}s")
+                else:
+                    create_status_badge("info", "🗂️ Rate limited — showing cached LIVE results from last successful run.")
                 df = cached_df
             else:
                 from app.data.normalize import normalize_tweets
                 df = normalize_tweets([])  # well-formed empty DF
-                create_status_badge("warning", "⚠️ No tweets found (rate limit or zero results). Try Any country or a different term.")
+                if rate_limited and retry_after:
+                    create_status_badge("warning", f"⚠️ Rate limited (resets in {retry_after}s). Try Any country or a different term.")
+                else:
+                    create_status_badge("warning", "⚠️ No tweets found (rate limit or zero results). Try Any country or a different term.")
         else:
             from app.data.normalize import normalize_tweets
             df = normalize_tweets(records)
