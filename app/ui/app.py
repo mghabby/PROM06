@@ -156,6 +156,14 @@ def main():
             # Apply soft geo filter
             df = apply_country_filter(df, country)
             
+            # Show source badge
+            if use_demo_data:
+                create_status_badge("info", "📊 Demo Data")
+            elif cached_df is not None and not cached_df.empty:
+                create_status_badge("info", "🗂️ Cached LIVE")
+            else:
+                create_status_badge("success", "🟢 Live Data")
+            
             # Analyze sentiment and emotion
             df = sentiment_pipeline.predict(df)
             df = emotion_pipeline.predict(df)
@@ -178,7 +186,7 @@ def display_results(df: pd.DataFrame, keyword: str):
     """Display analysis results in tabs"""
     
     # Overview tab
-    tab1, tab2, tab3 = st.tabs(["📊 Overview", "🗺️ Map", "📝 Tweets"])
+    tab1, tab2, tab3, tab4 = st.tabs(["📊 Overview", "🗺️ Map", "📝 Tweets", "ℹ️ About"])
     
     with tab1:
         st.subheader(f"Analysis Results for '{keyword}'")
@@ -242,6 +250,63 @@ def display_results(df: pd.DataFrame, keyword: str):
                 create_tweet_card(tweet_data)
         else:
             create_empty_state("No tweet data to display", "#climate")
+    
+    with tab4:
+        st.subheader("About & Privacy")
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.markdown("### 🧠 Models")
+            st.markdown("""
+            **Sentiment Analysis**
+            - Model: `cardiffnlp/twitter-roberta-base-sentiment-latest`
+            - Purpose: Classify tweets as positive, negative, or neutral
+            - License: Apache 2.0
+            
+            **Emotion Detection**
+            - Model: `SamLowe/roberta-base-go_emotions`
+            - Purpose: Detect 28 fine-grained emotions
+            - License: Apache 2.0
+            """)
+            
+            st.markdown("### 🔒 Privacy")
+            st.markdown("""
+            - **No PII Storage**: Only aggregated, anonymized data
+            - **GDPR Compliant**: Transparent data handling
+            - **7-Day Window**: Recent search only (Twitter API limits)
+            - **No Personal Data**: Tweets are processed anonymously
+            """)
+        
+        with col2:
+            st.markdown("### 📊 Data Source")
+            st.markdown("""
+            **Twitter/X API v2**
+            - Recent search endpoint (last 7 days)
+            - Rate-limited to respect API quotas
+            - Intelligent caching for efficiency
+            
+            **Data Processing**
+            - Real-time sentiment and emotion analysis
+            - Geographic filtering (when available)
+            - Engagement metrics calculation
+            """)
+            
+            st.markdown("### ⚠️ Limitations")
+            st.markdown("""
+            - **7-Day Window**: Only recent tweets available
+            - **Rate Limits**: API quotas may cause delays
+            - **Language**: Optimized for English content
+            - **Geographic**: Limited geo data availability
+            """)
+        
+        st.markdown("### 🔗 Links")
+        st.markdown("""
+        - [Sentiment Model Card](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest)
+        - [Emotion Model Card](https://huggingface.co/SamLowe/roberta-base-go_emotions)
+        - [Twitter API Documentation](https://developer.twitter.com/en/docs/twitter-api)
+        - [Hugging Face Spaces](https://huggingface.co/spaces/mghabs/emotion-insights-ai)
+        """)
 
 if __name__ == "__main__":
     main()
