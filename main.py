@@ -162,10 +162,76 @@ def search_tweets(client: tweepy.Client, keyword: str, search_date: date) -> Lis
         
         return tweets[:10]  # Limit to 10
         
-    except tweepy.TooManyRequests:
-        raise Exception("Rate limited by Twitter API. Please try again later.")
+    except tweepy.TooManyRequests as e:
+        # Extract retry-after time if available
+        retry_after = 900  # Default 15 minutes
+        if hasattr(e, 'response') and e.response and 'retry-after' in e.response.headers:
+            retry_after = int(e.response.headers['retry-after'])
+        
+        minutes = retry_after // 60
+        seconds = retry_after % 60
+        
+        if minutes > 0:
+            raise Exception(f"Rate limited by Twitter API. Please try again in {minutes} minutes and {seconds} seconds.")
+        else:
+            raise Exception(f"Rate limited by Twitter API. Please try again in {seconds} seconds.")
     except Exception as e:
         raise Exception(f"Error searching tweets: {str(e)}")
+
+def get_demo_tweets() -> List[Dict[str, Any]]:
+    """Get sample demo tweets for when API is rate limited"""
+    return [
+        {
+            'id': 'demo_1',
+            'text': 'Just had an amazing experience with Tesla\'s new autopilot feature! The technology is incredible and makes driving so much safer. #Tesla #Autopilot',
+            'created_at': datetime.now().replace(hour=14, minute=30),
+            'lang': 'en',
+            'likes': 45,
+            'retweets': 12,
+            'replies': 8,
+            'engagement': 65
+        },
+        {
+            'id': 'demo_2', 
+            'text': 'Climate change is real and we need to act now. Every small action counts - from recycling to using public transport. #ClimateChange #Environment',
+            'created_at': datetime.now().replace(hour=11, minute=15),
+            'lang': 'en',
+            'likes': 89,
+            'retweets': 23,
+            'replies': 15,
+            'engagement': 127
+        },
+        {
+            'id': 'demo_3',
+            'text': 'Football match was incredible today! The team played with such passion and determination. Can\'t wait for the next game! #Football #Sports',
+            'created_at': datetime.now().replace(hour=16, minute=45),
+            'lang': 'en',
+            'likes': 67,
+            'retweets': 18,
+            'replies': 11,
+            'engagement': 96
+        },
+        {
+            'id': 'demo_4',
+            'text': 'Working from home has its challenges but also great benefits. Productivity is up and I get to spend more time with family. #WorkFromHome #Productivity',
+            'created_at': datetime.now().replace(hour=9, minute=20),
+            'lang': 'en',
+            'likes': 34,
+            'retweets': 7,
+            'replies': 5,
+            'engagement': 46
+        },
+        {
+            'id': 'demo_5',
+            'text': 'Technology is advancing so rapidly! AI and machine learning are transforming industries at an unprecedented pace. Exciting times ahead! #AI #Technology',
+            'created_at': datetime.now().replace(hour=13, minute=10),
+            'lang': 'en',
+            'likes': 78,
+            'retweets': 19,
+            'replies': 12,
+            'engagement': 109
+        }
+    ]
 
 def display_tweet_card(tweet: Dict[str, Any]) -> None:
     """Display a single tweet in a clean card format"""
@@ -214,10 +280,45 @@ def main():
         )
     
     # Search button
-    search_button = st.button("🔍 Search Tweets", type="primary")
+    col1, col2 = st.columns([1, 1])
+    with col1:
+        search_button = st.button("🔍 Search Tweets", type="primary")
+    with col2:
+        demo_button = st.button("📊 Try Demo Data", help="See sample data when API is rate limited")
     
     # Main logic
-    if search_button:
+    if demo_button:
+        # Show demo data
+        st.info("📊 **Demo Mode** - Showing sample data")
+        tweets = get_demo_tweets()
+        
+        # Display summary metrics
+        total_tweets = len(tweets)
+        total_likes = sum(t['likes'] for t in tweets)
+        total_retweets = sum(t['retweets'] for t in tweets)
+        total_replies = sum(t['replies'] for t in tweets)
+        total_engagement = sum(t['engagement'] for t in tweets)
+        
+        st.markdown("### 📈 Summary")
+        
+        col1, col2, col3, col4, col5 = st.columns(5)
+        with col1:
+            st.metric("Tweets", total_tweets)
+        with col2:
+            st.metric("Likes", total_likes)
+        with col3:
+            st.metric("Retweets", total_retweets)
+        with col4:
+            st.metric("Replies", total_replies)
+        with col5:
+            st.metric("Total Engagement", total_engagement)
+        
+        # Display tweets
+        st.markdown("### 📝 Sample Tweets")
+        for tweet in tweets:
+            display_tweet_card(tweet)
+    
+    elif search_button:
         if not keyword.strip():
             st.warning("Please enter a keyword or hashtag to search for.")
         else:
@@ -267,6 +368,14 @@ def main():
                             
                 except Exception as e:
                     st.error(f"Error: {str(e)}")
+                    
+                    # Show helpful tips for rate limiting
+                    if "Rate limited" in str(e):
+                        st.info("**💡 Tips for avoiding rate limits:**")
+                        st.markdown("- Try searching for more popular topics (e.g., 'tesla', 'climate', 'football')")
+                        st.markdown("- Use broader date ranges (try yesterday or today)")
+                        st.markdown("- Wait a few minutes between searches")
+                        st.markdown("- Rate limits reset every 15 minutes")
     
     # Footer
     st.markdown("---")
