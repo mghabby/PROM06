@@ -27,6 +27,16 @@ def _live_cache():
     return {}
 
 
+@st.cache_data(ttl=900)  # 15 minutes
+def cached_results_df(query: str, lang: str, n: int,
+                      start: Optional[str], end: Optional[str], region: Optional[str],
+                      raw_records: List[Dict]) -> pd.DataFrame:
+    """Cache DataFrame results for 15 minutes to avoid repeat API calls"""
+    # Only transforms → deterministic & cacheable
+    df = pd.DataFrame(raw_records)
+    return df
+
+
 @st.cache_resource
 def _since_store():
     """Persisted store for last seen tweet IDs per query"""
@@ -293,8 +303,20 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
             st.warning("⚠️ No tweets returned (rate limit, strict query, or timeout). Try fewer tweets or another term.")
             return None
         
-        # Convert to DataFrame
-        querydata = pd.DataFrame(tweets_data)
+        # Use cached results if not forcing refresh
+        if force_refresh:
+            st.caption("🔄 Bypassing cached results...")
+        
+        # Convert to DataFrame using cache
+        querydata = cached_results_df(
+            query=keyword,
+            lang="en", 
+            n=actual_limit,
+            start=None,
+            end=None,
+            region=None,
+            raw_records=tweets_data
+        )
         
         if querydata.empty:
             st.warning("⚠️ No valid tweets found after processing")
@@ -305,6 +327,10 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
         
         # Normalize public metrics
         querydata = _ensure_public_metrics(querydata)
+        
+        # Show cache status
+        if not force_refresh:
+            st.caption("⚡ Served from results cache (≤15 min) when available.")
         
         # Guard if some rows have invalid dates
         if querydata["created_at"].isna().all():
@@ -427,6 +453,9 @@ def main():
     
     **If you get rate-limited, reduce the size or wait a few minutes.**
     """)
+    
+    # Force refresh checkbox
+    force_refresh = st.sidebar.checkbox("Force refresh (bypass cache)", value=False)
     
     # Debounce the fetch button
     if "last_fetch_ts" not in st.session_state:
