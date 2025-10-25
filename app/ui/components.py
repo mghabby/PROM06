@@ -215,6 +215,8 @@ def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trend Ove
 def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
     """Create a CRAWL-style tweet card"""
     
+    from html import escape
+    
     emotion = tweet_data.get('emotion', 'neutral')
     sentiment = tweet_data.get('sentiment', 'neutral')
     
@@ -235,6 +237,9 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
     else:
         timestamp = str(created_at)
     
+    # Escape tweet text to prevent XSS
+    tweet_text = escape(tweet_data.get('text', ''))
+    
     # Create the card
     st.markdown(f"""
     <div style="
@@ -250,7 +255,7 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
             font-size: {DESIGN_TOKENS['font']['sizes']['body']};
             margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
             line-height: 1.5;
-        ">{tweet_data.get('text', '')}</p>
+        ">{tweet_text}</p>
         
         <div style="
             display: flex;

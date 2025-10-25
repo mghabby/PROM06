@@ -354,8 +354,16 @@ def create_emotion_chip(emotion: str, score: float = None) -> str:
     score_text = f" • {score:.0%}" if score is not None else ""
     
     return f"""
-    <span class="emotion-chip" style="background-color: {color};">
-        {emotion}{score_text}
+    <span style="
+        background-color: {color};
+        color: {DESIGN_TOKENS['bg']};
+        padding: 4px 8px;
+        border-radius: 9999px;
+        font-size: {DESIGN_TOKENS['font']['sizes']['small']};
+        font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
+        margin-right: 4px;
+    ">
+        {emotion.capitalize()}{score_text}
     </span>
     """
 
@@ -365,7 +373,15 @@ def create_sentiment_indicator(sentiment: str, score: float = None) -> str:
     score_text = f" • {score:.0%}" if score is not None else ""
     
     return f"""
-    <span class="sentiment-{sentiment.lower()}" style="color: {color};">
+    <span style="
+        background-color: {color};
+        color: {DESIGN_TOKENS['bg']};
+        padding: 4px 8px;
+        border-radius: 9999px;
+        font-size: {DESIGN_TOKENS['font']['sizes']['small']};
+        font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
+        margin-right: 4px;
+    ">
         {sentiment.upper()}{score_text}
     </span>
     """
