@@ -8,11 +8,43 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 from plotly.subplots import make_subplots
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 from app.ui.theme import (
     EMOTION_COLORS, SENTIMENT_COLORS, DESIGN_TOKENS,
     create_emotion_chip, create_sentiment_indicator, create_loading_skeleton
 )
+
+def _safe_extract_labels_counts(data: Any, default_labels: List[str] = None) -> Tuple[List[str], List[float]]:
+    """Safely extract labels and counts from various data types"""
+    if data is None:
+        return (default_labels or []), []
+    
+    # Handle pandas Series
+    if hasattr(data, 'index') and hasattr(data, 'values'):
+        labels = [str(i) for i in data.index]
+        counts = [float(v) for v in data.values]
+        return labels, counts
+    
+    # Handle dict
+    if hasattr(data, 'keys') and hasattr(data, 'values'):
+        labels = list(data.keys())
+        counts = [float(v) for v in data.values()]
+        return labels, counts
+    
+    # Handle list or array
+    if isinstance(data, (list, tuple)):
+        if default_labels and len(default_labels) == len(data):
+            return default_labels, [float(v) for v in data]
+        else:
+            return [str(i) for i in range(len(data))], [float(v) for v in data]
+    
+    # Fallback
+    try:
+        labels = [str(i) for i in range(len(data))]
+        counts = [float(v) for v in data]
+        return labels, counts
+    except:
+        return (default_labels or []), []
 
 def create_metric_card(title: str, value: str, subtitle: str = "", trend: str = "") -> None:
     """Create a CRAWL-style metric card"""
@@ -22,61 +54,21 @@ def create_metric_card(title: str, value: str, subtitle: str = "", trend: str = 
         st.markdown(f"**{title}**")
         st.markdown(f"# {value}")
         if subtitle:
-            st.caption(subtitle)
+            st.markdown(f"*{subtitle}*")
     
-    if trend:
-        with col2:
-            st.markdown(f"*{trend}*")
+    with col2:
+        if trend:
+            st.markdown(f"📈 {trend}")
 
-def create_emotion_donut_chart(emotion_data: Dict[str, int], title: str = "Emotion Distribution") -> go.Figure:
-    """Create emotion donut chart with CRAWL colors"""
-    
-    # Sort emotions by count (descending) for consistent legend order
-    sorted_emotions = sorted(emotion_data.items(), key=lambda x: x[1], reverse=True)
-    emotions, counts = zip(*sorted_emotions) if sorted_emotions else ([], [])
-    
-    # Map emotions to CRAWL colors
-    colors = [EMOTION_COLORS.get(emotion.lower(), EMOTION_COLORS["unknown"]) for emotion in emotions]
-    
-    fig = go.Figure(data=[go.Pie(
-        labels=emotions,
-        values=counts,
-        hole=0.6,
-        marker_colors=colors,
-        textinfo='label+percent',
-        textfont_size=12,
-        hovertemplate='<b>%{label}</b><br>Count: %{value}<br>Percentage: %{percent}<extra></extra>'
-    )])
-    
-    fig.update_layout(
-        title={
-            'text': title,
-            'x': 0.5,
-            'xanchor': 'center',
-            'font': {'size': 16, 'color': DESIGN_TOKENS['text']}
-        },
-        font={'color': DESIGN_TOKENS['text']},
-        paper_bgcolor='transparent',
-        plot_bgcolor='transparent',
-        showlegend=True,
-        legend=dict(
-            orientation="v",
-            yanchor="middle",
-            y=0.5,
-            xanchor="left",
-            x=1.01,
-            font={'color': DESIGN_TOKENS['text']}
-        ),
-        margin=dict(l=20, r=20, t=40, b=20)
-    )
-    
-    return fig
-
-def create_sentiment_bar_chart(sentiment_data: Dict[str, int], title: str = "Sentiment Distribution") -> go.Figure:
+def create_sentiment_bar_chart(sentiment_data: Any, title: str = "Sentiment Distribution") -> go.Figure:
     """Create sentiment bar chart with CRAWL colors"""
     
-    sentiments = list(sentiment_data.keys())
-    counts = list(sentiment_data.values())
+    # Safely extract labels and counts
+    sentiments, counts = _safe_extract_labels_counts(
+        sentiment_data, 
+        default_labels=["negative", "neutral", "positive"]
+    )
+    
     colors = [SENTIMENT_COLORS.get(sentiment.lower(), SENTIMENT_COLORS["neutral"]) for sentiment in sentiments]
     
     fig = go.Figure(data=[go.Bar(
@@ -99,50 +91,93 @@ def create_sentiment_bar_chart(sentiment_data: Dict[str, int], title: str = "Sen
         paper_bgcolor='transparent',
         plot_bgcolor='transparent',
         xaxis=dict(
-            gridcolor=DESIGN_TOKENS['border'],
-            color=DESIGN_TOKENS['muted']
+            showgrid=False,
+            zeroline=False,
+            showline=True,
+            linecolor=DESIGN_TOKENS['border'],
+            linewidth=1
         ),
         yaxis=dict(
+            showgrid=True,
             gridcolor=DESIGN_TOKENS['border'],
-            color=DESIGN_TOKENS['muted']
+            zeroline=False,
+            showline=True,
+            linecolor=DESIGN_TOKENS['border'],
+            linewidth=1
         ),
-        margin=dict(l=20, r=20, t=40, b=20)
+        margin=dict(l=20, r=20, t=60, b=20),
+        height=400
     )
     
     return fig
 
-def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trends Over Time") -> go.Figure:
-    """Create emotion trend chart with CRAWL colors"""
+def create_emotion_donut_chart(emotion_data: Any, title: str = "Emotion Distribution") -> go.Figure:
+    """Create emotion donut chart with CRAWL colors"""
     
-    if df.empty or 'created_at' not in df.columns or 'emotion' not in df.columns:
-        # Return empty chart
-        fig = go.Figure()
-        fig.update_layout(
-            title=title,
-            font={'color': DESIGN_TOKENS['text']},
-            paper_bgcolor='transparent',
-            plot_bgcolor='transparent'
+    # Safely extract labels and counts
+    emotions, counts = _safe_extract_labels_counts(
+        emotion_data,
+        default_labels=["joy", "anger", "sadness", "fear", "surprise", "neutral"]
+    )
+    
+    colors = [EMOTION_COLORS.get(emotion.lower(), EMOTION_COLORS["neutral"]) for emotion in emotions]
+    
+    fig = go.Figure(data=[go.Pie(
+        labels=emotions,
+        values=counts,
+        hole=0.6,
+        marker_colors=colors,
+        textinfo='label+percent',
+        textposition='auto',
+        hovertemplate='<b>%{label}</b><br>Count: %{value}<br>Percentage: %{percent}<extra></extra>'
+    )])
+    
+    fig.update_layout(
+        title={
+            'text': title,
+            'x': 0.5,
+            'xanchor': 'center',
+            'font': {'size': 16, 'color': DESIGN_TOKENS['text']}
+        },
+        font={'color': DESIGN_TOKENS['text']},
+        paper_bgcolor='transparent',
+        plot_bgcolor='transparent',
+        margin=dict(l=20, r=20, t=60, b=20),
+        height=400,
+        showlegend=True,
+        legend=dict(
+            orientation="v",
+            yanchor="middle",
+            y=0.5,
+            xanchor="left",
+            x=1.01
         )
-        return fig
+    )
     
-    # Group by hour and emotion
-    df['hour'] = pd.to_datetime(df['created_at']).dt.floor('H')
-    emotion_counts = df.groupby(['hour', 'emotion']).size().unstack(fill_value=0)
+    return fig
+
+def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trend Over Time") -> go.Figure:
+    """Create emotion trend chart over time"""
+    
+    if df.empty or "created_at" not in df.columns or "emotion" not in df.columns:
+        return go.Figure()
+    
+    # Resample to hourly frequency
+    df_resampled = df.set_index("created_at").resample("H")["emotion"].value_counts().unstack(fill_value=0)
     
     fig = go.Figure()
     
-    # Add traces for each emotion
-    for emotion in emotion_counts.columns:
-        if emotion in EMOTION_COLORS:
-            fig.add_trace(go.Scatter(
-                x=emotion_counts.index,
-                y=emotion_counts[emotion],
-                mode='lines+markers',
-                name=emotion,
-                line=dict(color=EMOTION_COLORS[emotion], width=2),
-                marker=dict(size=4),
-                hovertemplate=f'<b>{emotion}</b><br>Time: %{{x}}<br>Count: %{{y}}<extra></extra>'
-            ))
+    for emotion in df_resampled.columns:
+        color = EMOTION_COLORS.get(emotion.lower(), EMOTION_COLORS["neutral"])
+        fig.add_trace(go.Scatter(
+            x=df_resampled.index,
+            y=df_resampled[emotion],
+            mode='lines+markers',
+            name=emotion,
+            line=dict(color=color, width=2),
+            marker=dict(size=4),
+            hovertemplate=f'<b>{emotion}</b><br>Time: %{{x}}<br>Count: %{{y}}<extra></extra>'
+        ))
     
     fig.update_layout(
         title={
@@ -155,22 +190,24 @@ def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trends Ov
         paper_bgcolor='transparent',
         plot_bgcolor='transparent',
         xaxis=dict(
+            showgrid=True,
             gridcolor=DESIGN_TOKENS['border'],
-            color=DESIGN_TOKENS['muted']
+            zeroline=False,
+            showline=True,
+            linecolor=DESIGN_TOKENS['border'],
+            linewidth=1
         ),
         yaxis=dict(
+            showgrid=True,
             gridcolor=DESIGN_TOKENS['border'],
-            color=DESIGN_TOKENS['muted']
+            zeroline=False,
+            showline=True,
+            linecolor=DESIGN_TOKENS['border'],
+            linewidth=1
         ),
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1,
-            font={'color': DESIGN_TOKENS['text']}
-        ),
-        margin=dict(l=20, r=20, t=60, b=20)
+        margin=dict(l=20, r=20, t=60, b=20),
+        height=400,
+        hovermode='x unified'
     )
     
     return fig
@@ -178,83 +215,153 @@ def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trends Ov
 def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
     """Create a CRAWL-style tweet card"""
     
-    with st.container():
-        st.markdown(f"""
+    emotion = tweet_data.get('emotion', 'neutral')
+    sentiment = tweet_data.get('sentiment', 'neutral')
+    
+    # Create emotion and sentiment chips
+    emotion_chip = create_emotion_chip(emotion)
+    sentiment_chip = create_sentiment_indicator(sentiment)
+    
+    # Format engagement metrics
+    engagement = tweet_data.get('engagement', 0)
+    likes = tweet_data.get('likes', 0)
+    retweets = tweet_data.get('retweets', 0)
+    replies = tweet_data.get('replies', 0)
+    
+    # Format timestamp
+    created_at = tweet_data.get('created_at', '')
+    if hasattr(created_at, 'strftime'):
+        timestamp = created_at.strftime('%Y-%m-%d %H:%M')
+    else:
+        timestamp = str(created_at)
+    
+    # Create the card
+    st.markdown(f"""
+    <div style="
+        background-color: {DESIGN_TOKENS['surface']};
+        border: 1px solid {DESIGN_TOKENS['border']};
+        border-radius: {DESIGN_TOKENS['radius']};
+        padding: {DESIGN_TOKENS['spacing']['md']};
+        margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
+        box-shadow: {DESIGN_TOKENS['shadow']};
+    ">
+        <p style="
+            color: {DESIGN_TOKENS['text']};
+            font-size: {DESIGN_TOKENS['font']['sizes']['body']};
+            margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
+            line-height: 1.5;
+        ">{tweet_data.get('text', '')}</p>
+        
         <div style="
-            background-color: {DESIGN_TOKENS['surface']};
-            border: 1px solid {DESIGN_TOKENS['border']};
-            border-radius: {DESIGN_TOKENS['radius']};
-            padding: {DESIGN_TOKENS['spacing']['md']};
-            margin: {DESIGN_TOKENS['spacing']['sm']} 0;
-            box-shadow: {DESIGN_TOKENS['shadow']};
+            display: flex;
+            flex-wrap: wrap;
+            gap: {DESIGN_TOKENS['spacing']['xs']};
+            margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
         ">
-            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: {DESIGN_TOKENS['spacing']['sm']};">
-                <div>
-                    <strong style="color: {DESIGN_TOKENS['text']};">Tweet</strong>
-                    <div style="color: {DESIGN_TOKENS['muted']}; font-size: {DESIGN_TOKENS['font']['sizes']['small']};">
-                        {tweet_data.get('created_at', 'Unknown time')}
-                    </div>
-                </div>
-                <div>
-                    {create_emotion_chip(tweet_data.get('emotion', 'unknown'), tweet_data.get('emotion_score'))}
-                    {create_sentiment_indicator(tweet_data.get('sentiment', 'neutral'), tweet_data.get('sentiment_score'))}
-                </div>
-            </div>
-            <div style="color: {DESIGN_TOKENS['text']}; margin-bottom: {DESIGN_TOKENS['spacing']['sm']};">
-                {tweet_data.get('text', 'No text available')}
-            </div>
-            <div style="display: flex; gap: {DESIGN_TOKENS['spacing']['md']}; color: {DESIGN_TOKENS['muted']}; font-size: {DESIGN_TOKENS['font']['sizes']['small']};">
-                <span>❤️ {tweet_data.get('likes', 0)}</span>
-                <span>🔄 {tweet_data.get('retweets', 0)}</span>
-                <span>💬 {tweet_data.get('replies', 0)}</span>
-                <span>📊 {tweet_data.get('engagement', 0)}</span>
-            </div>
+            {emotion_chip}
+            {sentiment_chip}
         </div>
-        """, unsafe_allow_html=True)
+        
+        <div style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            color: {DESIGN_TOKENS['muted']};
+            font-size: {DESIGN_TOKENS['font']['sizes']['small']};
+        ">
+            <div>
+                <span>❤️ {likes}</span>
+                <span>🔄 {retweets}</span>
+                <span>💬 {replies}</span>
+                <span>📊 {engagement}</span>
+            </div>
+            <div>{timestamp}</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
 
-def create_empty_state(message: str, example_query: str = "#COP29") -> None:
-    """Create CRAWL-style empty state"""
+def create_empty_state(message: str, example_query: str) -> None:
+    """Create a CRAWL-style empty state message"""
     
     st.markdown(f"""
     <div style="
+        background-color: {DESIGN_TOKENS['surface']};
+        border: 1px solid {DESIGN_TOKENS['border']};
+        border-radius: {DESIGN_TOKENS['radius']};
+        padding: {DESIGN_TOKENS['spacing']['xl']};
         text-align: center;
-        padding: {DESIGN_TOKENS['spacing']['xxl']};
-        color: {DESIGN_TOKENS['muted']};
+        margin: {DESIGN_TOKENS['spacing']['lg']} 0;
     ">
-        <div style="font-size: {DESIGN_TOKENS['font']['sizes']['h2']}; margin-bottom: {DESIGN_TOKENS['spacing']['md']};">
+        <div style="
+            font-size: {DESIGN_TOKENS['font']['sizes']['h3']};
+            color: {DESIGN_TOKENS['text']};
+            margin-bottom: {DESIGN_TOKENS['spacing']['md']};
+        ">
             {message}
         </div>
-        <div style="margin-bottom: {DESIGN_TOKENS['spacing']['lg']};">
-            Try searching for: <strong>{example_query}</strong>
-        </div>
+        
         <div style="
-            display: inline-block;
-            background-color: {DESIGN_TOKENS['surface']};
-            border: 1px solid {DESIGN_TOKENS['border']};
-            border-radius: {DESIGN_TOKENS['radius']};
-            padding: {DESIGN_TOKENS['spacing']['sm']} {DESIGN_TOKENS['spacing']['md']};
+            color: {DESIGN_TOKENS['muted']};
+            font-size: {DESIGN_TOKENS['font']['sizes']['body']};
+            margin-bottom: {DESIGN_TOKENS['spacing']['md']};
+        ">
+            Try searching for:
+        </div>
+        
+        <div style="
+            background-color: {DESIGN_TOKENS['primary']}20;
             color: {DESIGN_TOKENS['primary']};
-            cursor: pointer;
-        " onclick="document.querySelector('input[placeholder*=\"keyword\"]').value='{example_query}'">
+            padding: {DESIGN_TOKENS['spacing']['sm']} {DESIGN_TOKENS['spacing']['md']};
+            border-radius: {DESIGN_TOKENS['radius']};
+            font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
+            display: inline-block;
+        ">
             {example_query}
         </div>
     </div>
     """, unsafe_allow_html=True)
 
 def create_loading_state() -> None:
-    """Create CRAWL-style loading state"""
+    """Create a CRAWL-style loading state"""
     
     st.markdown(f"""
-    <div style="padding: {DESIGN_TOKENS['spacing']['lg']};">
-        {create_loading_skeleton("100%", "40px")}
-        {create_loading_skeleton("80%", "20px")}
-        {create_loading_skeleton("60%", "20px")}
-        {create_loading_skeleton("100%", "200px")}
+    <div style="
+        background-color: {DESIGN_TOKENS['surface']};
+        border: 1px solid {DESIGN_TOKENS['border']};
+        border-radius: {DESIGN_TOKENS['radius']};
+        padding: {DESIGN_TOKENS['spacing']['lg']};
+        margin: {DESIGN_TOKENS['spacing']['md']} 0;
+    ">
+        <div style="
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: {DESIGN_TOKENS['primary']};
+            font-size: {DESIGN_TOKENS['font']['sizes']['body']};
+        ">
+            <div style="
+                width: 20px;
+                height: 20px;
+                border: 2px solid {DESIGN_TOKENS['primary']};
+                border-top: 2px solid transparent;
+                border-radius: 50%;
+                animation: spin 1s linear infinite;
+                margin-right: {DESIGN_TOKENS['spacing']['sm']};
+            "></div>
+            Loading tweets and analyzing emotions...
+        </div>
     </div>
+    
+    <style>
+    @keyframes spin {{
+        0% {{ transform: rotate(0deg); }}
+        100% {{ transform: rotate(360deg); }}
+    }}
+    </style>
     """, unsafe_allow_html=True)
 
 def create_status_badge(status: str, message: str) -> None:
-    """Create CRAWL-style status badge"""
+    """Create a CRAWL-style status badge"""
     
     color_map = {
         "success": DESIGN_TOKENS['success'],
@@ -274,6 +381,7 @@ def create_status_badge(status: str, message: str) -> None:
         color: {color};
         margin: {DESIGN_TOKENS['spacing']['sm']} 0;
         font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
+        font-size: {DESIGN_TOKENS['font']['sizes']['small']};
     ">
         {message}
     </div>
@@ -299,16 +407,22 @@ def safe_kpis(df: pd.DataFrame) -> Dict[str, Any]:
         latest=latest_ts.strftime("%H:%M") if pd.notna(latest_ts) else "N/A"
     )
 
-def sentiment_distribution(df: pd.DataFrame) -> pd.DataFrame:
-    """Safely compute sentiment distribution"""
+def sentiment_distribution(df: pd.DataFrame) -> Dict[str, float]:
+    """Safely compute sentiment distribution as dict"""
     if "sentiment" not in df.columns or df.empty:
-        return pd.DataFrame({"label": [], "pct": []})
-    s = df["sentiment"].value_counts(normalize=True)
-    return s.rename_axis("label").reset_index(name="pct")
+        return {"negative": 0, "neutral": 0, "positive": 0}
+    
+    # Ensure consistent order
+    order = ["negative", "neutral", "positive"]
+    vc = df["sentiment"].value_counts().reindex(order, fill_value=0)
+    return vc.to_dict()
 
-def emotion_distribution(df: pd.DataFrame) -> pd.DataFrame:
-    """Safely compute emotion distribution"""
+def emotion_distribution(df: pd.DataFrame) -> Dict[str, float]:
+    """Safely compute emotion distribution as dict"""
     if "emotion" not in df.columns or df.empty:
-        return pd.DataFrame({"label": [], "pct": []})
-    e = df["emotion"].value_counts(normalize=True)
-    return e.rename_axis("label").reset_index(name="pct")
+        return {"joy": 0, "anger": 0, "sadness": 0, "fear": 0, "surprise": 0, "neutral": 0}
+    
+    # Ensure consistent order
+    order = ["joy", "anger", "sadness", "fear", "surprise", "neutral"]
+    vc = df["emotion"].value_counts().reindex(order, fill_value=0)
+    return vc.to_dict()
