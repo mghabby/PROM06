@@ -15,6 +15,11 @@ from app.nlp.sentiment import SentimentPipeline
 from app.nlp.emotion import EmotionPipeline
 from app.data.normalize import normalize_tweets
 from app.ui.theme import apply_theme
+from app.ui.components import (
+    create_metric_card, create_emotion_donut_chart, create_sentiment_bar_chart,
+    create_emotion_trend_chart, create_tweet_card, create_empty_state,
+    create_loading_state, create_status_badge
+)
 
 # Apply CRAWL theme
 apply_theme()
@@ -67,22 +72,25 @@ def main():
     
     # Main content
     if search_clicked and keyword:
-        with st.spinner("Fetching tweets and analysing sentiment..."):
-            # Fetch tweets
-            tweets_data = twitter_service.search_tweets(
-                keyword=keyword,
-                start_date=start_date,
-                end_date=end_date,
-                language=language,
-                country=country if country != "Any" else None,
-                max_tweets=tweet_count,
-                force_refresh=force_refresh
-            )
+        # Show loading state
+        create_loading_state()
+        
+        # Fetch tweets
+        tweets_data = twitter_service.search_tweets(
+            keyword=keyword,
+            start_date=start_date,
+            end_date=end_date,
+            language=language,
+            country=country if country != "Any" else None,
+            max_tweets=tweet_count,
+            force_refresh=force_refresh
+        )
+        
+        if tweets_data and tweets_data.records:
+            # Normalize data
+            df = normalize_tweets(tweets_data.records)
             
-            if tweets_data:
-                # Normalize data
-                df = normalize_tweets(tweets_data)
-                
+            if not df.empty:
                 # Analyze sentiment and emotion
                 df = sentiment_pipeline.predict(df)
                 df = emotion_pipeline.predict(df)
@@ -93,9 +101,11 @@ def main():
                 # Display results
                 display_results(df, keyword)
             else:
-                st.error("❌ No tweets found or API error")
+                create_status_badge("warning", "No valid tweets found after processing")
+        else:
+            create_status_badge("error", "No tweets found or API error")
     else:
-        st.info("Enter a keyword and click 'Build Dashboard' to see insights!")
+        create_empty_state("Ready to analyze emotions and sentiment", "#AI")
 
 def display_results(df: pd.DataFrame, keyword: str):
     """Display analysis results in tabs"""
@@ -109,30 +119,36 @@ def display_results(df: pd.DataFrame, keyword: str):
         # KPI cards
         col1, col2, col3, col4 = st.columns(4)
         with col1:
-            st.metric("Total Tweets", len(df))
+            create_metric_card("Total Tweets", str(len(df)))
         with col2:
             avg_engagement = df["engagement"].mean() if "engagement" in df.columns else 0
-            st.metric("Avg Engagement", f"{avg_engagement:.1f}")
+            create_metric_card("Avg Engagement", f"{avg_engagement:.1f}")
         with col3:
             top_lang = df["lang"].value_counts().index[0] if "lang" in df.columns else "en"
-            st.metric("Most Common Language", top_lang)
+            create_metric_card("Most Common Language", top_lang)
         with col4:
             latest_time = df["created_at"].max() if "created_at" in df.columns else "N/A"
-            st.metric("Latest Tweet", latest_time.strftime("%H:%M") if hasattr(latest_time, 'strftime') else "N/A")
+            latest_str = latest_time.strftime("%H:%M") if hasattr(latest_time, 'strftime') else "N/A"
+            create_metric_card("Latest Tweet", latest_str)
         
         # Charts
         col1, col2 = st.columns(2)
         with col1:
-            st.subheader("Sentiment Distribution")
             if "sentiment" in df.columns:
-                sentiment_counts = df["sentiment"].value_counts()
-                st.bar_chart(sentiment_counts)
+                sentiment_counts = df["sentiment"].value_counts().to_dict()
+                fig_sentiment = create_sentiment_bar_chart(sentiment_counts)
+                st.plotly_chart(fig_sentiment, use_container_width=True)
         
         with col2:
-            st.subheader("Emotion Distribution")
             if "emotion" in df.columns:
-                emotion_counts = df["emotion"].value_counts().head(10)
-                st.bar_chart(emotion_counts)
+                emotion_counts = df["emotion"].value_counts().to_dict()
+                fig_emotion = create_emotion_donut_chart(emotion_counts)
+                st.plotly_chart(fig_emotion, use_container_width=True)
+        
+        # Trend chart
+        if "created_at" in df.columns and "emotion" in df.columns:
+            fig_trend = create_emotion_trend_chart(df)
+            st.plotly_chart(fig_trend, use_container_width=True)
     
     with tab2:
         st.subheader("Geographic Distribution")
@@ -140,17 +156,28 @@ def display_results(df: pd.DataFrame, keyword: str):
             country_counts = df["country"].value_counts()
             st.bar_chart(country_counts)
         else:
-            st.info("No geographic data available")
+            create_empty_state("No geographic data available", "Try searching for location-specific terms")
     
     with tab3:
         st.subheader("Tweet Details")
         if not df.empty:
-            # Display key columns
-            display_cols = ["text", "created_at", "sentiment", "emotion", "engagement"]
-            available_cols = [col for col in display_cols if col in df.columns]
-            st.dataframe(df[available_cols], use_container_width=True)
+            # Display tweet cards
+            for _, tweet in df.iterrows():
+                tweet_data = {
+                    'text': tweet.get('text', ''),
+                    'created_at': tweet.get('created_at', ''),
+                    'emotion': tweet.get('emotion', 'unknown'),
+                    'emotion_score': tweet.get('emotion_score', 0),
+                    'sentiment': tweet.get('sentiment', 'neutral'),
+                    'sentiment_score': tweet.get('sentiment_score', 0),
+                    'likes': tweet.get('likes', 0),
+                    'retweets': tweet.get('retweets', 0),
+                    'replies': tweet.get('replies', 0),
+                    'engagement': tweet.get('engagement', 0)
+                }
+                create_tweet_card(tweet_data)
         else:
-            st.info("No tweet data to display")
+            create_empty_state("No tweet data to display", "#climate")
 
 if __name__ == "__main__":
     main()
