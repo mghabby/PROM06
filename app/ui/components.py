@@ -88,8 +88,8 @@ def create_sentiment_bar_chart(sentiment_data: Any, title: str = "Sentiment Dist
             'font': {'size': 16, 'color': DESIGN_TOKENS['text']}
         },
         font={'color': DESIGN_TOKENS['text']},
-        paper_bgcolor='transparent',
-        plot_bgcolor='transparent',
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         xaxis=dict(
             showgrid=False,
             zeroline=False,
@@ -140,8 +140,8 @@ def create_emotion_donut_chart(emotion_data: Any, title: str = "Emotion Distribu
             'font': {'size': 16, 'color': DESIGN_TOKENS['text']}
         },
         font={'color': DESIGN_TOKENS['text']},
-        paper_bgcolor='transparent',
-        plot_bgcolor='transparent',
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         margin=dict(l=20, r=20, t=60, b=20),
         height=400,
         showlegend=True,
@@ -187,8 +187,8 @@ def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trend Ove
             'font': {'size': 16, 'color': DESIGN_TOKENS['text']}
         },
         font={'color': DESIGN_TOKENS['text']},
-        paper_bgcolor='transparent',
-        plot_bgcolor='transparent',
+        paper_bgcolor='rgba(0,0,0,0)',
+        plot_bgcolor='rgba(0,0,0,0)',
         xaxis=dict(
             showgrid=True,
             gridcolor=DESIGN_TOKENS['border'],

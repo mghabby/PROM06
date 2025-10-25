@@ -111,6 +111,19 @@ def main():
     
     # Main content
     if search_clicked and keyword:
+        # Demo mode - skip Twitter API entirely
+        if use_demo_data:
+            df = get_demo_data()
+            create_status_badge("info", "📊 Demo Data")
+            
+            # Analyze sentiment and emotion
+            df = sentiment_pipeline.predict(df)
+            df = emotion_pipeline.predict(df)
+            
+            # Display results
+            display_results(df, keyword)
+            return  # Exit early - don't hit Twitter API
+        
         # Show loading state
         create_loading_state()
         

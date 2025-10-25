@@ -34,7 +34,8 @@ def _load_sentiment_pipe():
             device=-1,                         # CPU
             top_k=None,                        # Replaces return_all_scores=True
             batch_size=16,                     # Batch processing for speed
-            truncation=True                       # Handle long texts
+            truncation=True,                   # Handle long texts
+            max_length=128                     # Explicitly set max length
         )
     except Exception as e:
         logger.warning(f"Sentiment model load failed, falling back to rule-based: {e}")

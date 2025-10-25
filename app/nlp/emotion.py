@@ -34,7 +34,8 @@ def _load_emotion_pipe():
             device=-1,
             top_k=None,
             batch_size=16,                     # Batch processing for speed
-            truncation=True                       # Handle long texts
+            truncation=True,                    # Handle long texts
+            max_length=128                     # Explicitly set max length
         )
     except Exception as e:
         logger.warning(f"Emotion model load failed, falling back to rule-based: {e}")

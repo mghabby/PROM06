@@ -208,18 +208,30 @@ class TwitterService:
                         
                 except tweepy.TooManyRequests as e:
                     retry_after = None
+                    reset_epoch = None
+                    
                     if hasattr(e, "response") and e.response:
-                        retry_after = e.response.headers.get("retry-after")
+                        headers = e.response.headers
+                        retry_after = headers.get("retry-after")
+                        reset_epoch = headers.get("x-rate-limit-reset")
+                        
                         if retry_after and retry_after.isdigit():
                             retry_after = int(retry_after)
+                        if reset_epoch and reset_epoch.isdigit():
+                            reset_epoch = int(reset_epoch)
                     
+                    # Log only once
                     logger.warning(f"Rate limited: {e}")
+                    
                     return {
                         "status": "rate_limited",
                         "tweets": got,
                         "includes": places,
                         "newest_id": since_id,
-                        "rate_limit": {"resets_in": retry_after or 60}
+                        "rate_limit": {
+                            "resets_in": retry_after or 60,
+                            "reset_epoch": reset_epoch
+                        }
                     }
             
             # Remember last since_id so next run is incremental
