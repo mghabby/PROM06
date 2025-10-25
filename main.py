@@ -8,7 +8,8 @@ import pandas as pd
 import tweepy
 import os
 from datetime import datetime, date, timezone
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
+from collections import Counter
 
 # Page configuration
 st.set_page_config(
@@ -102,8 +103,72 @@ st.markdown("""
         display: flex;
         gap: 16px;
     }
+    
+    /* Sentiment badges */
+    .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 600;
+        margin-bottom: 8px;
+    }
+    .badge-pos {
+        background: #e9f7ef;
+        color: #1e7d35;
+        border: 1px solid #bfe3cb;
+    }
+    .badge-neu {
+        background: #f4f5f7;
+        color: #444;
+        border: 1px solid #e1e3e7;
+    }
+    .badge-neg {
+        background: #fdecea;
+        color: #a22020;
+        border: 1px solid #f5c2c0;
+    }
 </style>
 """, unsafe_allow_html=True)
+
+# ---------- Minimal transformer sentiment (always on, batch of 10) ----------
+@st.cache_resource(show_spinner=False)
+def _load_sentiment_pipe():
+    """
+    Lazy-load a lightweight, Twitter-tuned sentiment pipeline.
+    Returns None if transformers/torch aren't available (keeps app working).
+    """
+    try:
+        from transformers import pipeline
+        # This model outputs negative/neutral/positive for tweets
+        model_name = "cardiffnlp/twitter-roberta-base-sentiment-latest"
+        return pipeline("sentiment-analysis", model=model_name, device=-1)
+    except Exception:
+        return None  # graceful: app continues without analysis
+
+def predict_sentiments(texts: List[str]) -> Tuple[List[str], List[float]]:
+    """
+    Batch-predict sentiments for a list of texts.
+    Returns two lists: labels in {'positive','neutral','negative'} and confidences.
+    Falls back to 'neutral' if the model isn't available.
+    """
+    pipe = _load_sentiment_pipe()
+    if pipe is None:
+        n = len(texts)
+        return (["neutral"] * n, [0.0] * n)
+
+    outputs = pipe(texts, truncation=True)
+    labels, scores = [], []
+    for o in outputs:
+        lab = o.get("label", "").lower()
+        # Normalise any older LABEL_0/1/2 formats if ever encountered
+        mapping = {"label_0": "negative", "label_1": "neutral", "label_2": "positive"}
+        lab = mapping.get(lab, lab)
+        if lab not in {"positive", "neutral", "negative"}:
+            lab = "neutral"
+        labels.append(lab)
+        scores.append(float(o.get("score", 0.0)))
+    return labels, scores
 
 def get_twitter_client() -> Optional[tweepy.Client]:
     """Initialize Twitter client with bearer token"""
@@ -238,10 +303,21 @@ def display_tweet_card(tweet: Dict[str, Any]) -> None:
     # Format timestamp
     timestamp = tweet['created_at'].strftime('%H:%M on %B %d, %Y')
     
+    # Get sentiment badge if available
+    sentiment_badge = ""
+    if 'sentiment' in tweet and 'sentiment_conf' in tweet:
+        label = (tweet.get("sentiment") or "neutral").lower()
+        score = float(tweet.get("sentiment_conf", 0.0))
+        klass = "badge-neu"
+        if label == "positive": klass = "badge-pos"
+        elif label == "negative": klass = "badge-neg"
+        sentiment_badge = f'<span class="badge {klass}">{label.capitalize()} · {score:.2f}</span>'
+    
     # Create tweet card
     st.markdown(f"""
     <div class="tweet-card">
         <div class="tweet-meta">{timestamp}</div>
+        {sentiment_badge}
         <div class="tweet-text">{tweet['text']}</div>
         <div class="tweet-stats">
             <span>❤️ {tweet['likes']}</span>
@@ -292,31 +368,78 @@ def main():
         st.info("📊 **Demo Mode** - Showing sample data")
         tweets = get_demo_tweets()
         
-        # Display summary metrics
-        total_tweets = len(tweets)
-        total_likes = sum(t['likes'] for t in tweets)
-        total_retweets = sum(t['retweets'] for t in tweets)
-        total_replies = sum(t['replies'] for t in tweets)
-        total_engagement = sum(t['engagement'] for t in tweets)
+        # Convert to DataFrame for sentiment analysis
+        df = pd.DataFrame(tweets)
         
-        st.markdown("### 📈 Summary")
-        
-        col1, col2, col3, col4, col5 = st.columns(5)
-        with col1:
-            st.metric("Tweets", total_tweets)
-        with col2:
-            st.metric("Likes", total_likes)
-        with col3:
-            st.metric("Retweets", total_retweets)
-        with col4:
-            st.metric("Replies", total_replies)
-        with col5:
-            st.metric("Total Engagement", total_engagement)
+        # ----- Simple sentiment analysis (Distil/BERT via pipeline) -----
+        if not df.empty and "text" in df.columns:
+            with st.spinner("Analyzing sentiment..."):
+                labs, confs = predict_sentiments(df["text"].astype(str).tolist())
+                df["sentiment"] = labs
+                df["sentiment_conf"] = confs
+
+            # Counts for summary + chart
+            counts = Counter(labs)
+            pos, neu, neg = counts.get("positive", 0), counts.get("neutral", 0), counts.get("negative", 0)
+
+            # Display summary metrics
+            st.markdown("### 📈 Summary")
+            
+            col1, col2, col3, col4, col5, col6, col7 = st.columns(7)
+            with col1:
+                st.metric("Tweets", len(df))
+            with col2:
+                st.metric("Likes", int(df.get("likes", 0).sum() if "likes" in df else 0))
+            with col3:
+                st.metric("Retweets", int(df.get("retweets", 0).sum() if "retweets" in df else 0))
+            with col4:
+                st.metric("Replies", int(df.get("replies", 0).sum() if "replies" in df else 0))
+            with col5:
+                st.metric("Positive", pos)
+            with col6:
+                st.metric("Neutral", neu)
+            with col7:
+                st.metric("Negative", neg)
+
+            # Simple bar chart of sentiment distribution
+            st.caption("Sentiment distribution")
+            chart_df = pd.DataFrame(
+                {"sentiment": ["positive","neutral","negative"], "count": [pos, neu, neg]}
+            ).set_index("sentiment")
+            st.bar_chart(chart_df)
+        else:
+            # Fallback to original metrics if sentiment fails
+            total_tweets = len(tweets)
+            total_likes = sum(t['likes'] for t in tweets)
+            total_retweets = sum(t['retweets'] for t in tweets)
+            total_replies = sum(t['replies'] for t in tweets)
+            total_engagement = sum(t['engagement'] for t in tweets)
+            
+            st.markdown("### 📈 Summary")
+            
+            col1, col2, col3, col4, col5 = st.columns(5)
+            with col1:
+                st.metric("Tweets", total_tweets)
+            with col2:
+                st.metric("Likes", total_likes)
+            with col3:
+                st.metric("Retweets", total_retweets)
+            with col4:
+                st.metric("Replies", total_replies)
+            with col5:
+                st.metric("Total Engagement", total_engagement)
         
         # Display tweets
         st.markdown("### 📝 Sample Tweets")
-        for tweet in tweets:
-            display_tweet_card(tweet)
+        if not df.empty and "sentiment" in df.columns:
+            # Use DataFrame with sentiment data
+            for _, row in df.iterrows():
+                tweet_dict = row.to_dict()
+                display_tweet_card(tweet_dict)
+        else:
+            # Fallback to original tweets
+            for tweet in tweets:
+                display_tweet_card(tweet)
     
     elif search_button:
         if not keyword.strip():
@@ -340,31 +463,78 @@ def main():
                         st.markdown("- A different date")
                         st.markdown("- A more popular topic")
                     else:
-                        # Display summary metrics
-                        total_tweets = len(tweets)
-                        total_likes = sum(t['likes'] for t in tweets)
-                        total_retweets = sum(t['retweets'] for t in tweets)
-                        total_replies = sum(t['replies'] for t in tweets)
-                        total_engagement = sum(t['engagement'] for t in tweets)
+                        # Convert to DataFrame for sentiment analysis
+                        df = pd.DataFrame(tweets)
                         
-                        st.markdown("### 📈 Summary")
-                        
-                        col1, col2, col3, col4, col5 = st.columns(5)
-                        with col1:
-                            st.metric("Tweets", total_tweets)
-                        with col2:
-                            st.metric("Likes", total_likes)
-                        with col3:
-                            st.metric("Retweets", total_retweets)
-                        with col4:
-                            st.metric("Replies", total_replies)
-                        with col5:
-                            st.metric("Total Engagement", total_engagement)
+                        # ----- Simple sentiment analysis (Distil/BERT via pipeline) -----
+                        if not df.empty and "text" in df.columns:
+                            with st.spinner("Analyzing sentiment..."):
+                                labs, confs = predict_sentiments(df["text"].astype(str).tolist())
+                                df["sentiment"] = labs
+                                df["sentiment_conf"] = confs
+
+                            # Counts for summary + chart
+                            counts = Counter(labs)
+                            pos, neu, neg = counts.get("positive", 0), counts.get("neutral", 0), counts.get("negative", 0)
+
+                            # Display summary metrics
+                            st.markdown("### 📈 Summary")
+                            
+                            col1, col2, col3, col4, col5, col6, col7 = st.columns(7)
+                            with col1:
+                                st.metric("Tweets", len(df))
+                            with col2:
+                                st.metric("Likes", int(df.get("likes", 0).sum() if "likes" in df else 0))
+                            with col3:
+                                st.metric("Retweets", int(df.get("retweets", 0).sum() if "retweets" in df else 0))
+                            with col4:
+                                st.metric("Replies", int(df.get("replies", 0).sum() if "replies" in df else 0))
+                            with col5:
+                                st.metric("Positive", pos)
+                            with col6:
+                                st.metric("Neutral", neu)
+                            with col7:
+                                st.metric("Negative", neg)
+
+                            # Simple bar chart of sentiment distribution
+                            st.caption("Sentiment distribution")
+                            chart_df = pd.DataFrame(
+                                {"sentiment": ["positive","neutral","negative"], "count": [pos, neu, neg]}
+                            ).set_index("sentiment")
+                            st.bar_chart(chart_df)
+                        else:
+                            # Fallback to original metrics if sentiment fails
+                            total_tweets = len(tweets)
+                            total_likes = sum(t['likes'] for t in tweets)
+                            total_retweets = sum(t['retweets'] for t in tweets)
+                            total_replies = sum(t['replies'] for t in tweets)
+                            total_engagement = sum(t['engagement'] for t in tweets)
+                            
+                            st.markdown("### 📈 Summary")
+                            
+                            col1, col2, col3, col4, col5 = st.columns(5)
+                            with col1:
+                                st.metric("Tweets", total_tweets)
+                            with col2:
+                                st.metric("Likes", total_likes)
+                            with col3:
+                                st.metric("Retweets", total_retweets)
+                            with col4:
+                                st.metric("Replies", total_replies)
+                            with col5:
+                                st.metric("Total Engagement", total_engagement)
                         
                         # Display tweets
                         st.markdown("### 📝 Tweets")
-                        for tweet in tweets:
-                            display_tweet_card(tweet)
+                        if not df.empty and "sentiment" in df.columns:
+                            # Use DataFrame with sentiment data
+                            for _, row in df.iterrows():
+                                tweet_dict = row.to_dict()
+                                display_tweet_card(tweet_dict)
+                        else:
+                            # Fallback to original tweets
+                            for tweet in tweets:
+                                display_tweet_card(tweet)
                             
                 except Exception as e:
                     st.error(f"Error: {str(e)}")
