@@ -6,6 +6,7 @@ import streamlit as st
 import pandas as pd
 import time
 import os
+import numpy as np
 from typing import Optional, Dict, Any, List
 import logging
 
@@ -16,6 +17,13 @@ import tweepy
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _ensure_datetime(df: pd.DataFrame, col: str = "created_at") -> pd.DataFrame:
+    """Ensure datetime column is properly formatted for .dt accessor"""
+    if col in df.columns and not np.issubdtype(df[col].dtype, np.datetime64):
+        df[col] = pd.to_datetime(df[col], errors="coerce", utc=True)
+    return df
 
 
 @st.cache_resource
@@ -101,6 +109,9 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
             # Convert to DataFrame
             querydata = pd.DataFrame(tweets_data)
             
+            # Ensure datetime column is properly formatted
+            querydata = _ensure_datetime(querydata, "created_at")
+            
             # Add missing columns
             querydata["engagement"] = (
                 querydata.get("nreplies", 0) + 
@@ -146,6 +157,16 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
         if querydata.empty:
             st.warning("⚠️ No valid tweets found after processing")
             return None
+        
+        # Ensure datetime column is properly formatted
+        querydata = _ensure_datetime(querydata, "created_at")
+        
+        # Guard if some rows have invalid dates
+        if querydata["created_at"].isna().all():
+            st.warning("No valid timestamps in this batch; time-based charts will be hidden.")
+        else:
+            # Now it's safe to use .dt
+            querydata["date"] = querydata["created_at"].dt.date
         
         progress_bar.progress(75)
         status_text.text("🔄 Finalizing data...")
