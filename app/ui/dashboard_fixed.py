@@ -25,9 +25,9 @@ def get_client(token: str):
 
 
 @st.cache_data(ttl=900)  # cache the result for 15 minutes
-def cached_connection_check(client):
+def cached_connection_check(_client):
     """Cached connection check to prevent API hammering"""
-    return check_connection(client)
+    return check_connection(_client)
 
 
 def safe_fetch_tweets(keyword: str, limit: int) -> List[Dict[str, Any]]:
