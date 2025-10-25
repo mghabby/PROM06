@@ -149,6 +149,7 @@ class TwitterService:
             start_date, end_date = clamp_dates(start_date, end_date)
             query = build_query(keyword, language)
             logger.info(f"Searching with query: {query}")
+            logger.info(f"Date range: {start_date.isoformat()} to {end_date.isoformat()}")
             
             want = int(max_tweets)
             got = []
@@ -176,7 +177,10 @@ class TwitterService:
                     
                     items = res.data or []
                     if not items:
+                        logger.info(f"No tweets returned for query: {query}")
                         break
+                    
+                    logger.info(f"Retrieved {len(items)} tweets from API")
                     
                     # Convert tweets to dict format
                     for tweet in items:

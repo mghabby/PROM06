@@ -87,7 +87,7 @@ def create_sentiment_bar_chart(sentiment_data: Any, title: str = "Sentiment Dist
         default_labels=["negative", "neutral", "positive"]
     )
     
-    colors = [SENTIMENT_COLORS.get(sentiment.lower(), SENTIMENT_COLORS["neutral"]) for sentiment in sentiments]
+    colors = [DESIGN_TOKENS['sentiment_colors'].get(sentiment.lower(), DESIGN_TOKENS['sentiment_colors']['neutral']) for sentiment in sentiments]
     
     fig = go.Figure(data=[go.Bar(
         x=sentiments,
@@ -138,7 +138,7 @@ def create_emotion_donut_chart(emotion_data: Any, title: str = "Emotion Distribu
         default_labels=["joy", "anger", "sadness", "fear", "surprise", "neutral"]
     )
     
-    colors = [EMOTION_COLORS.get(emotion.lower(), EMOTION_COLORS["neutral"]) for emotion in emotions]
+    colors = [DESIGN_TOKENS['emotion_colors'].get(emotion.lower(), DESIGN_TOKENS['emotion_colors']['neutral']) for emotion in emotions]
     
     fig = go.Figure(data=[go.Pie(
         labels=emotions,
@@ -186,7 +186,7 @@ def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trend Ove
     fig = go.Figure()
     
     for emotion in df_resampled.columns:
-        color = EMOTION_COLORS.get(emotion.lower(), EMOTION_COLORS["neutral"])
+        color = DESIGN_TOKENS['emotion_colors'].get(emotion.lower(), DESIGN_TOKENS['emotion_colors']['neutral'])
         fig.add_trace(go.Scatter(
             x=df_resampled.index,
             y=df_resampled[emotion],
@@ -274,8 +274,7 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
 def create_empty_state(message: str, example_query: str) -> None:
     """Create a CRAWL-style empty state message"""
     
-    render_html(f"""
-    <div style="
+    render_html(f"""<div style="
         background-color: {DESIGN_TOKENS['surface']};
         border: 1px solid {DESIGN_TOKENS['border']};
         border-radius: {DESIGN_TOKENS['radius']};
@@ -309,8 +308,7 @@ def create_empty_state(message: str, example_query: str) -> None:
         ">
             {example_query}
         </div>
-    </div>
-    """)
+    </div>""")
 
 def create_loading_state() -> None:
     """Create a CRAWL-style loading state"""
