@@ -272,7 +272,7 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
     """)
 
 def create_empty_state(message: str, example_query: str) -> None:
-    """Create a CRAWL-style empty state message"""
+    """Create a CRAWL-style empty state message - renders directly"""
     
     render_html(f"""<div style="
         background-color: {DESIGN_TOKENS['surface']};
@@ -287,7 +287,7 @@ def create_empty_state(message: str, example_query: str) -> None:
             color: {DESIGN_TOKENS['text']};
             margin-bottom: {DESIGN_TOKENS['spacing']['md']};
         ">
-            {message}
+            🌍 {message}
         </div>
         
         <div style="
