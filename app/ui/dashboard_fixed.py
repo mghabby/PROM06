@@ -27,8 +27,19 @@ def _live_cache():
     return {}
 
 
+@st.cache_resource
+def _since_store():
+    """Persisted store for last seen tweet IDs per query"""
+    return {}
+
+
 def _live_key(query: str, lang: str, n: int, start: Optional[str] = None, end: Optional[str] = None, region: Optional[str] = None):
     """Build cache key for live results"""
+    return f"q={query}|lang={lang}|n={n}|start={start}|end={end}|region={region}"
+
+
+def _qkey(query: str, lang: str, n: int, start: Optional[str] = None, end: Optional[str] = None, region: Optional[str] = None):
+    """Build stable key per query for since_id tracking"""
     return f"q={query}|lang={lang}|n={n}|start={start}|end={end}|region={region}"
 
 
@@ -43,6 +54,49 @@ def _load_live(cache: dict, key: str) -> Optional[pd.DataFrame]:
     if not js:
         return None
     return pd.DataFrame(json.loads(js))
+
+
+def fetch_keyword_with_since(client: tweepy.Client, query: str, *, lang: str, max_items: int,
+                             start_time=None, end_time=None):
+    """Fetch tweets with since_id to only get new tweets"""
+    store = _since_store()
+    key = _qkey(query, lang, max_items, start_time, end_time, region=None)
+    since_id = store.get(key)  # may be None
+
+    # minimal fields to reduce quota cost
+    tweet_fields = ["created_at", "lang", "public_metrics"]
+    full_query = f"{query} lang:{lang} -is:retweet"
+
+    tweets = []
+    try:
+        paginator = tweepy.Paginator(
+            client.search_recent_tweets,
+            query=full_query,
+            tweet_fields=tweet_fields,
+            max_results=min(25, max_items),
+            start_time=start_time,
+            end_time=end_time,
+            since_id=since_id,           # ← only newer than last time
+        )
+
+        for page in paginator:
+            if not page.data:
+                break
+            tweets.extend(page.data)
+            if len(tweets) >= max_items:
+                break
+
+        # update since_id to the newest tweet id we just saw
+        if tweets:
+            newest_id = max(t.id for t in tweets)
+            store[key] = str(newest_id)
+            logger.info(f"Updated since_id for query '{query}': {newest_id}")
+
+    except Exception as e:
+        logger.error(f"Error in fetch_keyword_with_since: {e}")
+        raise
+
+    return tweets
 
 
 def _ensure_datetime(df: pd.DataFrame, col: str = "created_at") -> pd.DataFrame:
@@ -125,13 +179,12 @@ def safe_fetch_tweets(keyword: str, limit: int) -> tuple[List[Dict[str, Any]], s
         cache = _live_cache()
         key = _live_key(keyword, "en", limit)
         
-        # Try to fetch live tweets
-        tweets = search_tweets_keyword_optimized(
+        # Try to fetch live tweets with since_id (incremental)
+        tweets = fetch_keyword_with_since(
             client=client,
-            keyword=keyword,
-            max_items=limit,
-            per_page=min(limit, 25),
-            lang="en"
+            query=keyword,
+            lang="en",
+            max_items=limit
         )
         
         # If successful, save to cache
