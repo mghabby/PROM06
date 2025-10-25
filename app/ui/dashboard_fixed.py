@@ -7,6 +7,7 @@ import pandas as pd
 import time
 import os
 import numpy as np
+import ast
 from typing import Optional, Dict, Any, List
 import logging
 
@@ -23,6 +24,49 @@ def _ensure_datetime(df: pd.DataFrame, col: str = "created_at") -> pd.DataFrame:
     """Ensure datetime column is properly formatted for .dt accessor"""
     if col in df.columns and not np.issubdtype(df[col].dtype, np.datetime64):
         df[col] = pd.to_datetime(df[col], errors="coerce", utc=True)
+    return df
+
+
+def _ensure_public_metrics(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Normalise Twitter's public_metrics into numeric columns:
+    likes, retweets, replies, quotes, and a total 'engagement'.
+    Handles dicts or stringified dicts; fills missing with 0.
+    """
+    if "public_metrics" not in df.columns:
+        for c in ("likes", "retweets", "replies", "quotes"):
+            df[c] = 0
+        df["engagement"] = 0
+        return df
+
+    def _parse_metrics(x):
+        if isinstance(x, dict):
+            return x
+        if isinstance(x, str):
+            try:
+                return ast.literal_eval(x)
+            except Exception:
+                return {}
+        return {}
+
+    metrics_series = df["public_metrics"].apply(_parse_metrics)
+    metrics = pd.json_normalize(metrics_series)
+
+    # Standard column names
+    metrics = metrics.rename(columns={
+        "like_count": "likes",
+        "retweet_count": "retweets",
+        "reply_count": "replies",
+        "quote_count": "quotes",
+    })
+
+    # Ensure all expected cols exist
+    for c in ("likes", "retweets", "replies", "quotes"):
+        if c not in metrics.columns:
+            metrics[c] = 0
+
+    df = df.drop(columns=["public_metrics"]).join(metrics)
+    df["engagement"] = df[["likes", "retweets", "replies", "quotes"]].sum(axis=1)
     return df
 
 
@@ -112,12 +156,8 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
             # Ensure datetime column is properly formatted
             querydata = _ensure_datetime(querydata, "created_at")
             
-            # Add missing columns
-            querydata["engagement"] = (
-                querydata.get("nreplies", 0) + 
-                querydata.get("nretweets", 0) +
-                querydata.get("nlikes", 0)
-            )
+            # Normalize public metrics
+            querydata = _ensure_public_metrics(querydata)
             
             # Add demo badge
             st.info("📎 **Demo sample (not live data)**")
@@ -160,6 +200,9 @@ def fetch_tweets_by_keyword_fixed(keyword: str, limit: int) -> Optional[pd.DataF
         
         # Ensure datetime column is properly formatted
         querydata = _ensure_datetime(querydata, "created_at")
+        
+        # Normalize public metrics
+        querydata = _ensure_public_metrics(querydata)
         
         # Guard if some rows have invalid dates
         if querydata["created_at"].isna().all():
