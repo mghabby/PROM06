@@ -19,7 +19,7 @@ from app.services.cache import CacheService
 from app.nlp.sentiment import SentimentPipeline
 from app.nlp.emotion import EmotionPipeline
 from app.data.normalize import normalize_tweets, apply_country_filter
-from app.ui.theme import apply_theme
+from app.ui.tokens import DESIGN_TOKENS
 from app.ui.components import (
     create_metric_card, create_emotion_donut_chart, create_sentiment_bar_chart,
     create_emotion_trend_chart, create_tweet_card, create_empty_state,
@@ -28,7 +28,12 @@ from app.ui.components import (
 )
 
 # Apply CRAWL theme
-apply_theme()
+st.set_page_config(
+    page_title="Emotion-Aware NLP Dashboard",
+    page_icon="🧠",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
 def to_utc_start(d):  # d can be date or datetime
     """Convert date/datetime to UTC start of day"""

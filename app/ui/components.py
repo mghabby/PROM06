@@ -12,11 +12,9 @@ from typing import Dict, List, Any, Optional, Tuple, Callable
 from datetime import datetime
 import traceback
 import logging
+from html import escape
 from app.ui.html import render_html
-from app.ui.theme import (
-    EMOTION_COLORS, SENTIMENT_COLORS, DESIGN_TOKENS,
-    create_emotion_chip, create_sentiment_indicator, create_loading_skeleton
-)
+from app.ui.tokens import DESIGN_TOKENS
 
 logger = logging.getLogger(__name__)
 
@@ -233,91 +231,43 @@ def create_emotion_trend_chart(df: pd.DataFrame, title: str = "Emotion Trend Ove
     return fig
 
 def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
-    """Create a CRAWL-style tweet card"""
+    """Create a CRAWL-style tweet card with robust token access"""
     
-    from html import escape
+    # Extract and normalize data
+    emo = (tweet_data.get("emotion") or "neutral").lower()
+    sen = (tweet_data.get("sentiment") or "neutral").lower()
+    likes = int(tweet_data.get("likes") or 0)
+    retweets = int(tweet_data.get("retweets") or 0)
+    replies = int(tweet_data.get("replies") or 0)
+    engagement = int(tweet_data.get("engagement") or 0)
     
-    emotion = tweet_data.get('emotion', 'neutral')
-    sentiment = tweet_data.get('sentiment', 'neutral')
+    # Robust palette access with fallbacks
+    emo_palette = DESIGN_TOKENS.get("emotion_colors", {})
+    sen_palette = DESIGN_TOKENS.get("sentiment_colors", {})
+    emo_color = emo_palette.get(emo, emo_palette.get("neutral", "#6B7280"))
+    sen_color = sen_palette.get(sen, sen_palette.get("neutral", "#6B7280"))
     
-    # Format engagement metrics
-    engagement = tweet_data.get('engagement', 0)
-    likes = tweet_data.get('likes', 0)
-    retweets = tweet_data.get('retweets', 0)
-    replies = tweet_data.get('replies', 0)
+    # Escape text and format timestamp
+    text = escape(tweet_data.get("text") or "")
+    timestamp = str(tweet_data.get("created_at") or "")
     
-    # Format timestamp
-    created_at = tweet_data.get('created_at', '')
-    if hasattr(created_at, 'strftime'):
-        timestamp = created_at.strftime('%Y-%m-%d %H:%M')
-    else:
-        timestamp = str(created_at)
-    
-    # Escape tweet text to prevent XSS
-    tweet_text = escape(tweet_data.get('text', ''))
-    
-    # Get colors for badges
-    emotion_color = DESIGN_TOKENS['emotion_colors'].get(emotion.lower(), DESIGN_TOKENS['emotion_colors']['neutral'])
-    sentiment_color = DESIGN_TOKENS['sentiment_colors'].get(sentiment.lower(), DESIGN_TOKENS['sentiment_colors']['neutral'])
-    
-    # Create the card with inline badge HTML
     render_html(f"""
-    <div style="
-        background-color: {DESIGN_TOKENS['surface']};
-        border: 1px solid {DESIGN_TOKENS['border']};
-        border-radius: {DESIGN_TOKENS['radius']};
-        padding: {DESIGN_TOKENS['spacing']['md']};
-        margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
-        box-shadow: {DESIGN_TOKENS['shadow']};
-    ">
-        <p style="
-            color: {DESIGN_TOKENS['text']};
-            font-size: {DESIGN_TOKENS['font']['sizes']['body']};
-            margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
-            line-height: 1.5;
-        ">{tweet_text}</p>
-        
-        <div style="
-            display: flex;
-            flex-wrap: wrap;
-            gap: {DESIGN_TOKENS['spacing']['xs']};
-            margin-bottom: {DESIGN_TOKENS['spacing']['sm']};
-        ">
-            <span style="
-                background-color: {emotion_color};
-                color: {DESIGN_TOKENS['bg']};
-                padding: 4px 8px;
-                border-radius: 9999px;
-                font-size: {DESIGN_TOKENS['font']['sizes']['small']};
-                font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
-                margin-right: 4px;
-            ">{emotion.capitalize()}</span>
-            <span style="
-                background-color: {sentiment_color};
-                color: {DESIGN_TOKENS['bg']};
-                padding: 4px 8px;
-                border-radius: 9999px;
-                font-size: {DESIGN_TOKENS['font']['sizes']['small']};
-                font-weight: {DESIGN_TOKENS['font']['weights']['medium']};
-                margin-right: 4px;
-            ">{sentiment.upper()}</span>
-        </div>
-        
-        <div style="
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            color: {DESIGN_TOKENS['muted']};
-            font-size: {DESIGN_TOKENS['font']['sizes']['small']};
-        ">
-            <div>
-                <span>❤️ {likes}</span>
-                <span>🔄 {retweets}</span>
-                <span>💬 {replies}</span>
-                <span>📊 {engagement}</span>
-            </div>
-            <div>{timestamp}</div>
-        </div>
+    <div style="background:{DESIGN_TOKENS['surface']};border:1px solid {DESIGN_TOKENS['border']};
+                border-radius:{DESIGN_TOKENS['radius']};padding:{DESIGN_TOKENS['spacing']['md']};
+                margin-bottom:{DESIGN_TOKENS['spacing']['sm']};box-shadow:{DESIGN_TOKENS['shadow']};">
+      <p style="color:{DESIGN_TOKENS['text']};font-size:{DESIGN_TOKENS['font']['sizes']['body']};
+                margin:0 0 {DESIGN_TOKENS['spacing']['sm']};line-height:1.5;">{text}</p>
+      <div style="display:flex;flex-wrap:wrap;gap:{DESIGN_TOKENS['spacing']['xs']};margin-bottom:{DESIGN_TOKENS['spacing']['sm']};">
+        <span style="background:{emo_color};color:{DESIGN_TOKENS['bg']};padding:4px 8px;border-radius:9999px;
+                     font-size:{DESIGN_TOKENS['font']['sizes']['small']};font-weight:{DESIGN_TOKENS['font']['weights']['medium']}">{emo.capitalize()}</span>
+        <span style="background:{sen_color};color:{DESIGN_TOKENS['bg']};padding:4px 8px;border-radius:9999px;
+                     font-size:{DESIGN_TOKENS['font']['sizes']['small']};font-weight:{DESIGN_TOKENS['font']['weights']['medium']}">{sen.upper()}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;color:{DESIGN_TOKENS['muted']};
+                  font-size:{DESIGN_TOKENS['font']['sizes']['small']};">
+        <div><span>❤️ {likes}</span> <span>🔄 {retweets}</span> <span>💬 {replies}</span> <span>📊 {engagement}</span></div>
+        <div>{timestamp}</div>
+      </div>
     </div>
     """)
 
