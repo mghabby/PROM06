@@ -33,6 +33,8 @@ def _load_sentiment_pipe():
             tokenizer=tok,
             device=-1,                         # CPU
             top_k=None,                        # Replaces return_all_scores=True
+            batch_size=16,                     # Batch processing for speed
+            truncate=True                       # Handle long texts
         )
     except Exception as e:
         logger.warning(f"Sentiment model load failed, falling back to rule-based: {e}")

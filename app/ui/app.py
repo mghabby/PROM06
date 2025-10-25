@@ -123,6 +123,14 @@ def main():
         else:
             # Show empty state
             create_empty_state("No tweets found for this search", "#climate")
+    
+    # Footer with trust information
+    st.markdown("---")
+    st.markdown("""
+    <div style="text-align: center; color: var(--muted); font-size: 12px; padding: 16px;">
+        No PII stored • GDPR-aligned • Model: DistilBERT-GoEmotions • Updated: Real-time
+    </div>
+    """, unsafe_allow_html=True)
 
 def display_results(df: pd.DataFrame, keyword: str):
     """Display analysis results in tabs"""
