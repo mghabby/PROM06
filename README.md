@@ -1,3 +1,13 @@
+---
+title: Emotion Insights AI
+emoji: 🧠
+colorFrom: indigo
+colorTo: blue
+sdk: docker
+pinned: false
+license: mit
+---
+
 # 🧠 Emotion-Aware NLP Dashboard
 
 A clean, minimal Streamlit dashboard for real-time emotion and sentiment analysis of social media posts using Twitter/X API v2.
