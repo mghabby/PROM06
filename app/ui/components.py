@@ -8,12 +8,31 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 from plotly.subplots import make_subplots
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional, Tuple, Callable
+from datetime import datetime
+import traceback
+import logging
 from app.ui.html import render_html
 from app.ui.theme import (
     EMOTION_COLORS, SENTIMENT_COLORS, DESIGN_TOKENS,
     create_emotion_chip, create_sentiment_indicator, create_loading_skeleton
 )
+
+logger = logging.getLogger(__name__)
+
+def safe_section(render_fn: Callable, section_name: str):
+    """Error boundary wrapper for UI sections"""
+    try:
+        render_fn()
+    except Exception as e:
+        logger.exception("Section failed: %s", section_name)
+        render_html(f"""
+        <div style="border:1px solid #B91C1C44;background:#7F1D1D22;color:#FCA5A5;
+                    padding:12px;border-radius:10px;margin-bottom:12px;">
+          <div style="font-weight:700;margin-bottom:8px;">{section_name} had a problem</div>
+          <div style="font-size:14px;">{str(e)}</div>
+        </div>
+        """)
 
 def _safe_extract_labels_counts(data: Any, default_labels: List[str] = None) -> Tuple[List[str], List[float]]:
     """Safely extract labels and counts from various data types"""
@@ -382,8 +401,24 @@ def create_loading_state() -> None:
     </style>
     """)
 
+def source_badge(kind: str):
+    """Create truthful source badge showing data origin"""
+    # kind in {"live", "cached_live", "demo"}
+    if kind == "live":
+        label, colour, icon = "Live Data", "#10B981", "🟢"
+    elif kind == "cached_live":
+        label, colour, icon = "Cached LIVE", "#F59E0B", "🟡"
+    else:  # demo
+        label, colour, icon = "Demo Data", "#3B82F6", "📊"
+    
+    render_html(f"""
+    <div style="background:{colour}22;border:1px solid {colour}66;color:{colour};
+                padding:6px 10px;border-radius:8px;display:inline-block;font-weight:600;">
+      <span style="margin-right:6px">{icon}</span>{label}
+    </div>
+    """)
+
 def create_status_badge(status: str, message: str) -> None:
-    """Create a CRAWL-style status badge"""
     
     color_map = {
         "success": DESIGN_TOKENS['success'],
