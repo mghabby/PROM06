@@ -9,6 +9,7 @@ import plotly.graph_objects as go
 import plotly.express as px
 from plotly.subplots import make_subplots
 from typing import Dict, List, Any, Optional, Tuple
+from app.ui.html import render_html
 from app.ui.theme import (
     EMOTION_COLORS, SENTIMENT_COLORS, DESIGN_TOKENS,
     create_emotion_chip, create_sentiment_indicator, create_loading_skeleton
@@ -241,7 +242,7 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
     sentiment_color = DESIGN_TOKENS['sentiment_colors'].get(sentiment.lower(), DESIGN_TOKENS['sentiment_colors']['neutral'])
     
     # Create the card with inline badge HTML
-    st.markdown(f"""
+    render_html(f"""
     <div style="
         background-color: {DESIGN_TOKENS['surface']};
         border: 1px solid {DESIGN_TOKENS['border']};
@@ -299,12 +300,12 @@ def create_tweet_card(tweet_data: Dict[str, Any]) -> None:
             <div>{timestamp}</div>
         </div>
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
 def create_empty_state(message: str, example_query: str) -> None:
     """Create a CRAWL-style empty state message"""
     
-    st.markdown(f"""
+    render_html(f"""
     <div style="
         background-color: {DESIGN_TOKENS['surface']};
         border: 1px solid {DESIGN_TOKENS['border']};
@@ -340,12 +341,12 @@ def create_empty_state(message: str, example_query: str) -> None:
             {example_query}
         </div>
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
 def create_loading_state() -> None:
     """Create a CRAWL-style loading state"""
     
-    st.markdown(f"""
+    render_html(f"""
     <div style="
         background-color: {DESIGN_TOKENS['surface']};
         border: 1px solid {DESIGN_TOKENS['border']};
@@ -379,7 +380,7 @@ def create_loading_state() -> None:
         100% {{ transform: rotate(360deg); }}
     }}
     </style>
-    """, unsafe_allow_html=True)
+    """)
 
 def create_status_badge(status: str, message: str) -> None:
     """Create a CRAWL-style status badge"""
@@ -393,7 +394,7 @@ def create_status_badge(status: str, message: str) -> None:
     
     color = color_map.get(status.lower(), DESIGN_TOKENS['muted'])
     
-    st.markdown(f"""
+    render_html(f"""
     <div style="
         background-color: {color}20;
         border: 1px solid {color};
@@ -406,7 +407,7 @@ def create_status_badge(status: str, message: str) -> None:
     ">
         {message}
     </div>
-    """, unsafe_allow_html=True)
+    """)
 
 # Safe analytics helpers
 def safe_avg_engagement(df: pd.DataFrame) -> float:
@@ -428,22 +429,22 @@ def safe_kpis(df: pd.DataFrame) -> Dict[str, Any]:
         latest=latest_ts.strftime("%H:%M") if pd.notna(latest_ts) else "N/A"
     )
 
+# Stable distribution orders
+SENT_ORDER = ["negative", "neutral", "positive"]
+EMO_ORDER = ["anger", "fear", "joy", "sadness", "surprise", "neutral"]
+
 def sentiment_distribution(df: pd.DataFrame) -> Dict[str, float]:
-    """Safely compute sentiment distribution as dict"""
-    if "sentiment" not in df.columns or df.empty:
-        return {"negative": 0, "neutral": 0, "positive": 0}
+    """Safely compute sentiment distribution as dict with fixed order"""
+    if df is None or df.empty or "sentiment" not in df.columns:
+        return {k: 0.0 for k in SENT_ORDER}
     
-    # Ensure consistent order
-    order = ["negative", "neutral", "positive"]
-    vc = df["sentiment"].value_counts().reindex(order, fill_value=0)
+    vc = df["sentiment"].value_counts().reindex(SENT_ORDER, fill_value=0)
     return vc.to_dict()
 
 def emotion_distribution(df: pd.DataFrame) -> Dict[str, float]:
-    """Safely compute emotion distribution as dict"""
-    if "emotion" not in df.columns or df.empty:
-        return {"joy": 0, "anger": 0, "sadness": 0, "fear": 0, "surprise": 0, "neutral": 0}
+    """Safely compute emotion distribution as dict with fixed order"""
+    if df is None or df.empty or "emotion" not in df.columns:
+        return {k: 0.0 for k in EMO_ORDER}
     
-    # Ensure consistent order
-    order = ["joy", "anger", "sadness", "fear", "surprise", "neutral"]
-    vc = df["emotion"].value_counts().reindex(order, fill_value=0)
+    vc = df["emotion"].value_counts().reindex(EMO_ORDER, fill_value=0)
     return vc.to_dict()

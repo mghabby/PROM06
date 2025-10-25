@@ -85,6 +85,7 @@ class TwitterService:
         self.last_request_time = None
         self.request_count = 0
         self.since_ids = {}  # Track since_id per query
+        self.last_rate_limit_log = 0  # Debounce rate limit logs
     
     def build_query(self, keyword: str, language: str = "en", 
                    country: Optional[str] = None) -> str:
@@ -220,8 +221,11 @@ class TwitterService:
                         if reset_epoch and reset_epoch.isdigit():
                             reset_epoch = int(reset_epoch)
                     
-                    # Log only once
-                    logger.warning(f"Rate limited: {e}")
+                    # Log only once with 10s debounce
+                    current_time = time.time()
+                    if current_time - self.last_rate_limit_log > 10:
+                        logger.warning(f"Rate limited: {e}")
+                        self.last_rate_limit_log = current_time
                     
                     return {
                         "status": "rate_limited",
