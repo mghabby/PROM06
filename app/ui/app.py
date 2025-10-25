@@ -18,7 +18,7 @@ from app.ui.theme import apply_theme
 from app.ui.components import (
     create_metric_card, create_emotion_donut_chart, create_sentiment_bar_chart,
     create_emotion_trend_chart, create_tweet_card, create_empty_state,
-    create_loading_state, create_status_badge
+    create_loading_state, create_status_badge, safe_kpis, sentiment_distribution, emotion_distribution
 )
 
 # Apply CRAWL theme
@@ -76,7 +76,7 @@ def main():
         create_loading_state()
         
         # Fetch tweets
-        tweets_data = twitter_service.search_tweets(
+        result = twitter_service.search_tweets(
             keyword=keyword,
             start_date=start_date,
             end_date=end_date,
@@ -86,26 +86,34 @@ def main():
             force_refresh=force_refresh
         )
         
-        if tweets_data and tweets_data.records:
-            # Normalize data
-            df = normalize_tweets(tweets_data.records)
-            
-            if not df.empty:
-                # Analyze sentiment and emotion
-                df = sentiment_pipeline.predict(df)
-                df = emotion_pipeline.predict(df)
-                
-                # Cache results
-                cache_service.store_results(keyword, df)
-                
-                # Display results
-                display_results(df, keyword)
+        # Bulletproof data path
+        records = getattr(result, "records", None) if result else None
+        if not records:
+            # Try cached live results first
+            cached_df = cache_service.get_last_live(keyword, language, tweet_count, str(start_date), str(end_date), country)
+            if cached_df is not None and not cached_df.empty:
+                create_status_badge("info", "🗂️ Rate limited — showing cached LIVE results from last successful run.")
+                df = cached_df
             else:
-                create_status_badge("warning", "No valid tweets found after processing")
+                from app.data.normalize import normalize_tweets
+                df = normalize_tweets([])  # well-formed empty DF
+                create_status_badge("warning", "⚠️ No tweets found (rate limit or zero results). Try Any country or a different term.")
         else:
-            create_status_badge("error", "No tweets found or API error")
-    else:
-        create_empty_state("Ready to analyze emotions and sentiment", "#AI")
+            from app.data.normalize import normalize_tweets
+            df = normalize_tweets(records)
+            cache_service.store_results(keyword, df)
+        
+        # Only proceed if we have data
+        if not df.empty:
+            # Analyze sentiment and emotion
+            df = sentiment_pipeline.predict(df)
+            df = emotion_pipeline.predict(df)
+            
+            # Display results
+            display_results(df, keyword)
+        else:
+            # Show empty state
+            create_empty_state("No tweets found for this search", "#climate")
 
 def display_results(df: pd.DataFrame, keyword: str):
     """Display analysis results in tabs"""
@@ -116,20 +124,17 @@ def display_results(df: pd.DataFrame, keyword: str):
     with tab1:
         st.subheader(f"Analysis Results for '{keyword}'")
         
-        # KPI cards
+        # KPI cards using safe analytics
+        kpis = safe_kpis(df)
         col1, col2, col3, col4 = st.columns(4)
         with col1:
-            create_metric_card("Total Tweets", str(len(df)))
+            create_metric_card("Total Tweets", str(kpis["total"]))
         with col2:
-            avg_engagement = df["engagement"].mean() if "engagement" in df.columns else 0
-            create_metric_card("Avg Engagement", f"{avg_engagement:.1f}")
+            create_metric_card("Avg Engagement", f"{kpis['avg_eng']:.1f}")
         with col3:
-            top_lang = df["lang"].value_counts().index[0] if "lang" in df.columns else "en"
-            create_metric_card("Most Common Language", top_lang)
+            create_metric_card("Most Common Language", kpis["top_lang"])
         with col4:
-            latest_time = df["created_at"].max() if "created_at" in df.columns else "N/A"
-            latest_str = latest_time.strftime("%H:%M") if hasattr(latest_time, 'strftime') else "N/A"
-            create_metric_card("Latest Tweet", latest_str)
+            create_metric_card("Latest Tweet", kpis["latest"])
         
         # Charts
         col1, col2 = st.columns(2)

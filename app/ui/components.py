@@ -278,3 +278,37 @@ def create_status_badge(status: str, message: str) -> None:
         {message}
     </div>
     """, unsafe_allow_html=True)
+
+# Safe analytics helpers
+def safe_avg_engagement(df: pd.DataFrame) -> float:
+    """Safely compute average engagement"""
+    return 0.0 if df.empty else float(df["engagement"].mean())
+
+def safe_kpis(df: pd.DataFrame) -> Dict[str, Any]:
+    """Safely compute KPIs"""
+    if df.empty:
+        return dict(total=0, avg_eng=0.0, top_lang="en", latest="N/A")
+    
+    latest_ts = df["created_at"].max()
+    top_lang = df["lang"].value_counts().idxmax() if "lang" in df.columns else "en"
+    
+    return dict(
+        total=int(len(df)),
+        avg_eng=float(df["engagement"].mean()) if "engagement" in df.columns else 0.0,
+        top_lang=top_lang,
+        latest=latest_ts.strftime("%H:%M") if pd.notna(latest_ts) else "N/A"
+    )
+
+def sentiment_distribution(df: pd.DataFrame) -> pd.DataFrame:
+    """Safely compute sentiment distribution"""
+    if "sentiment" not in df.columns or df.empty:
+        return pd.DataFrame({"label": [], "pct": []})
+    s = df["sentiment"].value_counts(normalize=True)
+    return s.rename_axis("label").reset_index(name="pct")
+
+def emotion_distribution(df: pd.DataFrame) -> pd.DataFrame:
+    """Safely compute emotion distribution"""
+    if "emotion" not in df.columns or df.empty:
+        return pd.DataFrame({"label": [], "pct": []})
+    e = df["emotion"].value_counts(normalize=True)
+    return e.rename_axis("label").reset_index(name="pct")

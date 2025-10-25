@@ -76,6 +76,12 @@ class CacheService:
         
         return None
     
+    def get_last_live(self, keyword: str, language: str = "en", max_tweets: int = 25,
+                      start_date: str = None, end_date: str = None,
+                      country: Optional[str] = None) -> Optional[pd.DataFrame]:
+        """Get last successful live results (alias for get_live_cache)"""
+        return self.get_live_cache(keyword, language, max_tweets, start_date, end_date, country)
+    
     def get_since_id(self, keyword: str, language: str = "en", max_tweets: int = 25,
                     start_date: str = None, end_date: str = None,
                     country: Optional[str] = None) -> Optional[str]:
