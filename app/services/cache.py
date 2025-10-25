@@ -6,8 +6,11 @@ Results cache + since_id + live cache + force refresh
 import streamlit as st
 import json
 import pandas as pd
+import logging
 from typing import Optional, Dict, Any, List
 from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 class CacheService:
     """Comprehensive caching service for Twitter data"""
@@ -37,14 +40,21 @@ class CacheService:
                     start_date: str = None, end_date: str = None,
                     country: Optional[str] = None):
         """Store results in cache"""
+        if df is None or not isinstance(df, pd.DataFrame) or df.empty:
+            logger.info("store_results: nothing to cache (empty or invalid DataFrame).")
+            return
+            
         cache_key = self._build_cache_key(
             keyword, language, max_tweets, 
             start_date or "", end_date or "", country
         )
         
-        # Store in live cache (JSON format for persistence)
-        st.session_state.live_cache[cache_key] = df.to_json(orient="records")
-        logger.info(f"Stored results in live cache for key: {cache_key}")
+        try:
+            # Store in live cache (JSON format for persistence)
+            st.session_state.live_cache[cache_key] = df.to_json(orient="records")
+            logger.info(f"Stored results in live cache for key: {cache_key}")
+        except Exception as e:
+            logger.warning(f"Failed to store results for {cache_key}: {e}")
     
     def get_live_cache(self, keyword: str, language: str = "en", max_tweets: int = 25,
                       start_date: str = None, end_date: str = None,
